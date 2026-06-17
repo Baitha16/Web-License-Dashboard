@@ -19,7 +19,7 @@ serve(async (req) => {
 
     const { data, error } = await supabase
       .from("licenses")
-      .select("license_code, membership_type, expires_at, status")
+      .select("license_code, membership_type, expires_at, status, program_type")
       .eq("license_code", license_code)
       .maybeSingle();
 
@@ -64,6 +64,7 @@ serve(async (req) => {
         success: true,
         membership_type: data.membership_type,
         expires_at: data.expires_at,
+        program_type: data.program_type,
       }),
       { headers: { ...corsHeaders, "Content-Type": "application/json" } },
     );
