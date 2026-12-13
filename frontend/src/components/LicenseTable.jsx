@@ -1,10 +1,11 @@
 import { useState, useMemo, useEffect, useRef } from "react";
 import Icon from "./Icon";
+import { getLicenseState, STATE_META } from "../lib/licenseState";
 
 const PAGE_SIZE = 15;
 
 // Format baru: {"nihongo":[...],"others":[...]}; format lama (array flat) = pool Nihongo
-function parseHwids(hwid) {
+export function parseHwids(hwid) {
   if (!hwid) return [];
   let p;
   try {
@@ -21,7 +22,7 @@ function parseHwids(hwid) {
   return [];
 }
 
-function parseProgramTypes(pt) {
+export function parseProgramTypes(pt) {
   if (!pt) return [];
   try {
     const arr = pt.startsWith("[") ? JSON.parse(pt) : [pt];
@@ -58,6 +59,7 @@ function HwidCell({ hwid, slots }) {
         type="button"
         onClick={() => setOpen(!open)}
         aria-expanded={open}
+        title="Bound devices"
         className="inline-flex items-center gap-1.5 rounded-lg border border-line bg-surface px-2 py-1 font-mono text-xs text-muted transition-colors hover:bg-raised hover:text-ink"
       >
         <Icon name="cpu" size={13} />
@@ -80,9 +82,7 @@ function HwidCell({ hwid, slots }) {
                 <span className="truncate">{item.hwid}</span>
                 <span
                   className={`ml-auto shrink-0 rounded px-1.5 py-0.5 text-[10px] font-medium ${
-                    item.pool === "nihongo"
-                      ? "bg-accent-soft text-accent"
-                      : "bg-raised text-muted"
+                    item.pool === "nihongo" ? "bg-accent-soft text-accent" : "bg-raised text-muted"
                   }`}
                 >
                   {item.pool === "nihongo" ? "Nihongo" : "Other"}
@@ -94,10 +94,6 @@ function HwidCell({ hwid, slots }) {
       )}
     </div>
   );
-}
-
-function isExpired(expiresAt) {
-  return !expiresAt || new Date(expiresAt).getTime() <= Date.now();
 }
 
 function CountdownCell({ expiresAt, type }) {
@@ -127,33 +123,23 @@ function CountdownCell({ expiresAt, type }) {
   if (!time) return <span className="text-xs font-medium text-danger">Expired</span>;
 
   return (
-    <span className="font-mono text-xs tabular-nums text-muted">
+    <span
+      className={`font-mono text-xs tabular-nums ${time.d < 7 ? "text-warning" : "text-muted"}`}
+    >
       {time.d > 0 && `${time.d}d `}{time.h}h {time.m}m {time.s}s
     </span>
   );
 }
 
-function StatusCell({ expiresAt, type, status }) {
-  const [now, setNow] = useState(Date.now);
-
-  useEffect(() => {
-    const id = setInterval(() => setNow(Date.now()), 1000);
-    return () => clearInterval(id);
-  }, []);
-
-  const tone =
-    status === "suspended"
-      ? { label: "Suspended", cls: "bg-warning-soft text-warning", dot: "bg-warning" }
-      : type !== "lifetime" && (!expiresAt || new Date(expiresAt).getTime() <= now)
-        ? { label: "Expired", cls: "bg-danger-soft text-danger", dot: "bg-danger" }
-        : { label: "Active", cls: "bg-success-soft text-success", dot: "bg-success" };
-
+function StatusBadge({ license }) {
+  const state = getLicenseState(license);
+  const meta = STATE_META[state];
   return (
     <span
-      className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-medium ${tone.cls}`}
+      className={`inline-flex items-center gap-1.5 whitespace-nowrap rounded-full px-2.5 py-1 text-xs font-medium ${meta.badge}`}
     >
-      <span className={`h-1.5 w-1.5 rounded-full ${tone.dot}`} />
-      {tone.label}
+      <span className={`h-1.5 w-1.5 rounded-full ${meta.dot}`} />
+      {meta.label}
     </span>
   );
 }
@@ -182,57 +168,50 @@ function copyToClipboard(text, add) {
 }
 
 const columns = [
-  { key: "license_code", label: "Code", sortable: true },
+  { key: "license_code", label: "License", sortable: true },
   { key: "membership_type", label: "Type", sortable: true },
   { key: "owner", label: "Owner", sortable: true },
   { key: "program_type", label: "Program", sortable: true },
   { key: "expires_at", label: "Expires", sortable: true },
-  { key: "last_used_at", label: "Last used", sortable: true },
-  { key: "created_at", label: "Created", sortable: true },
   { key: "status", label: "Status", sortable: true },
   { key: "hwid", label: "HWID", sortable: true },
+  { key: "last_used_at", label: "Last used", sortable: true },
+  { key: "created_at", label: "Created", sortable: true },
   { key: "actions", label: "Actions", sortable: false },
 ];
-
-function hexToTailwind(hex) {
-  if (!hex) return null;
-  const c = hex.replace("#", "");
-  const r = parseInt(c.substring(0, 2), 16);
-  const g = parseInt(c.substring(2, 4), 16);
-  const b = parseInt(c.substring(4, 6), 16);
-  const brightness = (r * 299 + g * 587 + b * 114) / 1000;
-  return {
-    bg: `rgba(${r},${g},${b},0.12)`,
-    text: brightness > 128 ? `rgba(${r},${g},${b},0.9)` : `rgba(${r},${g},${b},0.95)`,
-    ring: `rgba(${r},${g},${b},0.25)`,
-  };
-}
 
 const ACTIONS = [
   {
     key: "update-program",
-    label: "Program",
+    label: "Edit programs",
     icon: "layers",
     msg: "Program Updated",
     tone: "hover:bg-accent-soft hover:text-accent",
   },
   {
     key: "update-owner",
-    label: "Owner",
+    label: "Edit owner",
     icon: "user",
     msg: "Owner Updated",
     tone: "hover:bg-accent-soft hover:text-accent",
   },
   {
     key: "extend-license",
-    label: "Extend",
+    label: "Extend license",
     icon: "calendarClock",
     msg: "Extended",
     tone: "hover:bg-success-soft hover:text-success",
   },
   {
+    key: "update-hwid-slots",
+    label: "HWID slots",
+    icon: "cpu",
+    msg: "HWID slots updated",
+    tone: "hover:bg-accent-soft hover:text-accent",
+  },
+  {
     key: "reset-hwid",
-    label: "HWID",
+    label: "Reset HWID",
     icon: "rotate",
     msg: "HWID Reset",
     tone: "hover:bg-warning-soft hover:text-warning",
@@ -251,62 +230,80 @@ const ACTIONS = [
     icon: "trash",
     msg: "Deleted",
     tone: "hover:bg-danger-soft hover:text-danger",
+    danger: true,
   },
 ];
 
-function ActionButton({ action, license, onAct }) {
+function ActionIcons({ license, onAct }) {
   const suspended = license.status === "suspended";
   const expired = license.status === "expired";
-  const isSuspend = action.key === "suspend-license";
-  const label = isSuspend && suspended ? "Unsuspend" : action.label;
-  const icon = isSuspend && suspended ? "play" : action.icon;
-  const msg = isSuspend && suspended ? "Unsuspended" : action.msg;
-  const disabled = expired && (action.key === "extend-license" || isSuspend && !suspended);
 
   return (
-    <button
-      type="button"
-      disabled={disabled}
-      onClick={() => onAct(license.license_code, action.key, msg)}
-      title={label}
-      className={`inline-flex items-center gap-1.5 rounded-lg border border-line bg-surface px-2 py-1.5 text-xs font-medium text-muted transition-colors ${action.tone} disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-surface disabled:hover:text-muted`}
-    >
-      <Icon name={icon} size={13} />
-      {label}
-    </button>
-  );
-}
+    <div className="flex items-center justify-end gap-0.5">
+      {ACTIONS.map((action) => {
+        if (action.needsHwid && !license.hwid) return null;
+        const isSuspend = action.key === "suspend-license";
+        const label = isSuspend && suspended ? "Unsuspend" : action.label;
+        const icon = isSuspend && suspended ? "play" : action.icon;
+        const msg = isSuspend && suspended ? "Unsuspended" : action.msg;
+        const disabled =
+          expired && (action.key === "extend-license" || (isSuspend && !suspended));
 
-function EmptyState({ filtered }) {
-  return (
-    <div className="panel flex flex-col items-center justify-center px-6 py-16 text-center">
-      <div className="mb-4 grid h-12 w-12 place-items-center rounded-xl bg-raised text-faint">
-        <Icon name={filtered ? "search" : "key"} size={22} />
-      </div>
-      <p className="text-sm font-medium text-ink">
-        {filtered ? "No matching licenses" : "No licenses yet"}
-      </p>
-      <p className="mt-1.5 max-w-sm text-xs text-muted">
-        {filtered
-          ? "Try a different code, owner, program or status."
-          : "Generate your first license using the panel above."}
-      </p>
+        return (
+          <span key={action.key} className="contents">
+            {action.danger && <span className="mx-1 h-4 w-px bg-line" aria-hidden="true" />}
+            <button
+              type="button"
+              title={label}
+              aria-label={label}
+              disabled={disabled}
+              onClick={() => onAct(license.license_code, action.key, msg)}
+              className={`grid h-7 w-7 place-items-center rounded-lg text-muted transition-colors ${action.tone} disabled:pointer-events-none disabled:opacity-30`}
+            >
+              <Icon name={icon} size={15} />
+            </button>
+          </span>
+        );
+      })}
     </div>
   );
 }
 
-function Pagination({ page, totalPages, setPage, compact = false }) {
+function EmptyState({ filtered, onClearFilters }) {
+  return (
+    <div className="flex flex-col items-center justify-center px-6 py-16 text-center">
+      <div className="mb-4 grid h-12 w-12 place-items-center rounded-xl bg-raised text-faint">
+        <Icon name={filtered ? "search" : "key"} size={22} />
+      </div>
+      <p className="text-sm font-medium text-ink">
+        {filtered ? "No licenses match." : "No licenses yet."}
+      </p>
+      <p className="mt-1.5 max-w-sm text-xs text-muted">
+        {filtered
+          ? "Try a different code, owner, program or status."
+          : "Create your first license with the New license button."}
+      </p>
+      {filtered && (
+        <button type="button" onClick={onClearFilters} className="btn-secondary mt-4">
+          Clear filters
+        </button>
+      )}
+    </div>
+  );
+}
+
+function Pagination({ page, totalPages, setPage }) {
   if (totalPages <= 1) return null;
   return (
-    <div className="flex items-center justify-center gap-3 py-1">
+    <div className="flex items-center gap-2">
       <button
         type="button"
         disabled={page === 0}
         onClick={() => setPage((p) => p - 1)}
-        className="btn-secondary px-3 py-1.5 text-xs disabled:opacity-40"
+        aria-label="Previous page"
+        className="btn-secondary h-7 w-7 p-0 disabled:opacity-40"
       >
         <Icon name="chevronLeft" size={14} />
-        {!compact && "Prev"}
       </button>
       <span className="text-xs text-muted tabular-nums">
         {page + 1} / {totalPages}
@@ -315,18 +312,38 @@ function Pagination({ page, totalPages, setPage, compact = false }) {
         type="button"
         disabled={page >= totalPages - 1}
         onClick={() => setPage((p) => p + 1)}
-        className="btn-secondary px-3 py-1.5 text-xs disabled:opacity-40"
+        aria-label="Next page"
+        className="btn-secondary h-7 w-7 p-0 disabled:opacity-40"
       >
-        {!compact && "Next"}
         <Icon name="chevronRight" size={14} />
       </button>
     </div>
   );
 }
 
-export default function LicenseTable({ licenses, search, add, onAct, programs }) {
-  const [sortCol, setSortCol] = useState("created_at");
-  const [sortDir, setSortDir] = useState("desc");
+const MOBILE_SORTS = [
+  { value: "expires_at:asc", label: "Expiring soon" },
+  { value: "created_at:desc", label: "Newest" },
+  { value: "license_code:asc", label: "License code" },
+  { value: "status:asc", label: "Status" },
+  { value: "last_used_at:desc", label: "Last used" },
+];
+
+export default function LicenseTable({
+  licenses,
+  search,
+  setSearch,
+  add,
+  onAct,
+  programs,
+  stateFilter,
+  onStateFilterChange,
+  programFilter,
+  setProgramFilter,
+  sort,
+  onSortChange,
+  onClearFilters,
+}) {
   const [page, setPage] = useState(0);
 
   const programColorMap = useMemo(() => {
@@ -338,74 +355,78 @@ export default function LicenseTable({ licenses, search, add, onAct, programs })
   }, [programs]);
 
   const filtered = useMemo(() => {
-    if (!search.trim()) return licenses;
     const q = search.trim().toLowerCase();
-    return licenses.filter(
-      (l) =>
+    return licenses.filter((l) => {
+      if (stateFilter && getLicenseState(l) !== stateFilter) return false;
+      if (programFilter !== "all" && !parseProgramTypes(l.program_type).includes(programFilter)) {
+        return false;
+      }
+      if (!q) return true;
+      return (
         l.license_code.toLowerCase().includes(q) ||
         l.membership_type.toLowerCase().includes(q) ||
-        l.status.toLowerCase().includes(q) ||
+        (l.status || "").toLowerCase().includes(q) ||
+        getLicenseState(l).includes(q) ||
         (l.owner && l.owner.toLowerCase().includes(q)) ||
-        (l.program_type && parseProgramTypes(l.program_type).some((p) => p.toLowerCase().includes(q)))
-    );
-  }, [licenses, search]);
-
-  function effectiveStatus(l) {
-    if (l.status === "suspended") return "suspended";
-    if (
-      l.membership_type !== "lifetime" &&
-      l.expires_at &&
-      new Date(l.expires_at).getTime() <= Date.now()
-    )
-      return "expired";
-    return l.status;
-  }
+        parseProgramTypes(l.program_type).some((p) => p.toLowerCase().includes(q))
+      );
+    });
+  }, [licenses, search, stateFilter, programFilter]);
 
   const sorted = useMemo(() => {
     const arr = [...filtered];
+    const { col, dir } = sort;
     arr.sort((a, b) => {
-      let va = sortCol === "status" ? effectiveStatus(a) : a[sortCol];
-      let vb = sortCol === "status" ? effectiveStatus(b) : b[sortCol];
+      let va = col === "status" ? getLicenseState(a) : a[col];
+      let vb = col === "status" ? getLicenseState(b) : b[col];
       if (va == null || va === "") va = "-";
       if (vb == null || vb === "") vb = "-";
-      if (["expires_at", "created_at", "last_used_at"].includes(sortCol)) {
+      if (["expires_at", "created_at", "last_used_at"].includes(col)) {
         va = va !== "-" ? new Date(va).getTime() : 0;
         vb = vb !== "-" ? new Date(vb).getTime() : 0;
       }
+      if (col === "hwid") {
+        va = parseHwids(va === "-" ? null : va).length;
+        vb = parseHwids(vb === "-" ? null : vb).length;
+      }
       if (typeof va === "string") va = va.toLowerCase();
       if (typeof vb === "string") vb = vb.toLowerCase();
-      if (va < vb) return sortDir === "asc" ? -1 : 1;
-      if (va > vb) return sortDir === "asc" ? 1 : -1;
+      if (va < vb) return dir === "asc" ? -1 : 1;
+      if (va > vb) return dir === "asc" ? 1 : -1;
       return 0;
     });
     return arr;
-  }, [filtered, sortCol, sortDir]);
+  }, [filtered, sort]);
 
   const totalPages = Math.ceil(sorted.length / PAGE_SIZE) || 1;
   const paged = sorted.slice(page * PAGE_SIZE, (page + 1) * PAGE_SIZE);
 
   useEffect(() => {
     setPage(0);
-  }, [search, sortCol, sortDir]);
+  }, [search, stateFilter, programFilter, sort.col, sort.dir]);
 
-  function toggleSort(col) {
-    if (sortCol === col) {
-      setSortDir((d) => (d === "asc" ? "desc" : "asc"));
+  const toggleSort = (col) => {
+    if (sort.col === col) {
+      onSortChange({ col, dir: sort.dir === "asc" ? "desc" : "asc" });
     } else {
-      setSortCol(col);
-      setSortDir("asc");
+      onSortChange({ col, dir: "asc" });
     }
-  }
+  };
 
-  function sortIcon(col) {
-    if (sortCol !== col) return null;
-    return <Icon name={sortDir === "asc" ? "arrowUp" : "arrowDown"} size={13} className="ml-1 inline-block text-accent" />;
-  }
+  const sortIcon = (col) => {
+    if (sort.col !== col) return null;
+    return (
+      <Icon
+        name={sort.dir === "asc" ? "arrowUp" : "arrowDown"}
+        size={13}
+        className="ml-1 inline-block text-accent"
+      />
+    );
+  };
 
-  function formatProgramTypes(pt) {
-    if (!pt) return "—";
+  const formatProgramTypes = (pt) => {
     const list = parseProgramTypes(pt);
-    if (list.length === 0) return "—";
+    if (list.length === 0) return <span className="text-faint">—</span>;
     return list.map((p) => {
       const colors = programColorMap[p];
       const style = colors
@@ -421,37 +442,102 @@ export default function LicenseTable({ licenses, search, add, onAct, programs })
         </span>
       );
     });
-  }
+  };
 
-  if (!licenses.length) return <EmptyState filtered={false} />;
+  const hasFilters = !!stateFilter || programFilter !== "all" || !!search.trim();
+  const sortKey = `${sort.col}:${sort.dir}`;
+  const knownSort = MOBILE_SORTS.some((o) => o.value === sortKey);
 
   return (
-    <>
-      {/* Mobile: card layout */}
-      <div className="space-y-3 sm:hidden">
-        <div className="scrollbar-slim flex items-center gap-1.5 overflow-x-auto pb-1">
-          <span className="shrink-0 text-xs font-medium text-muted">Sort</span>
-          {columns
-            .filter((c) => c.sortable)
-            .map((col) => (
-              <button
-                key={col.key}
-                type="button"
-                onClick={() => toggleSort(col.key)}
-                className={`shrink-0 rounded-lg border px-2.5 py-1.5 text-xs font-medium transition-colors ${
-                  sortCol === col.key
-                    ? "border-accent/30 bg-accent-soft text-accent"
-                    : "border-line bg-surface text-muted hover:bg-raised"
-                }`}
-              >
-                {col.label}
-                {sortIcon(col.key)}
-              </button>
-            ))}
-        </div>
+    <div className="space-y-3">
+      {/* Filter header */}
+      <div className="panel flex flex-wrap items-center gap-2 px-4 py-3">
+        <h2 className="text-sm font-semibold text-ink">Licenses</h2>
+        <span className="text-xs text-muted tabular-nums">
+          {filtered.length} / {licenses.length}
+        </span>
 
-        {paged.length === 0 ? (
-          <EmptyState filtered />
+        {stateFilter && (
+          <span className="inline-flex items-center gap-1 rounded-full bg-accent-soft px-2.5 py-1 text-[11px] font-medium text-accent">
+            {STATE_META[stateFilter].label}
+            <button
+              type="button"
+              onClick={() => onStateFilterChange(null)}
+              aria-label={`Remove ${STATE_META[stateFilter].label} filter`}
+              className="rounded-full p-0.5 hover:bg-accent/20"
+            >
+              <Icon name="x" size={11} />
+            </button>
+          </span>
+        )}
+
+        {hasFilters && (
+          <button
+            type="button"
+            onClick={onClearFilters}
+            className="text-[11px] font-medium text-muted transition-colors hover:text-ink"
+          >
+            Clear all
+          </button>
+        )}
+
+        <div className="flex w-full flex-col gap-2 sm:ml-auto sm:w-auto sm:flex-row sm:items-center">
+          <div className="relative">
+            <Icon
+              name="search"
+              size={16}
+              className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-faint"
+            />
+            <input
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder="Search..."
+              aria-label="Search licenses"
+              className="field pl-9 sm:w-52"
+            />
+          </div>
+          <select
+            value={programFilter}
+            onChange={(e) => setProgramFilter(e.target.value)}
+            aria-label="Filter by program"
+            className="field sm:w-40"
+          >
+            <option value="all">All programs</option>
+            {programs.map((p) => (
+              <option key={p.name} value={p.name}>
+                {p.name}
+              </option>
+            ))}
+          </select>
+          <select
+            value={sortKey}
+            onChange={(e) => {
+              const [col, dir] = e.target.value.split(":");
+              onSortChange({ col, dir });
+            }}
+            aria-label="Sort licenses"
+            className="field sm:hidden"
+          >
+            {!knownSort && <option value={sortKey}>Custom</option>}
+            {MOBILE_SORTS.map((o) => (
+              <option key={o.value} value={o.value}>
+                {o.label}
+              </option>
+            ))}
+          </select>
+        </div>
+      </div>
+
+      {/* Mobile: cards */}
+      <div className="space-y-3 sm:hidden">
+        {!licenses.length ? (
+          <div className="panel">
+            <EmptyState filtered={false} onClearFilters={onClearFilters} />
+          </div>
+        ) : paged.length === 0 ? (
+          <div className="panel">
+            <EmptyState filtered onClearFilters={onClearFilters} />
+          </div>
         ) : (
           paged.map((l) => (
             <div key={l.id} className="panel p-4">
@@ -465,7 +551,7 @@ export default function LicenseTable({ licenses, search, add, onAct, programs })
                   <span className="truncate">{l.license_code}</span>
                   <Icon name="copy" size={13} className="text-faint group-hover:text-accent" />
                 </button>
-                <StatusCell expiresAt={l.expires_at} type={l.membership_type} status={l.status} />
+                <StatusBadge license={l} />
               </div>
               <div className="mt-3 grid grid-cols-2 gap-x-4 gap-y-2 text-xs">
                 <span className="text-muted">Type</span>
@@ -478,6 +564,8 @@ export default function LicenseTable({ licenses, search, add, onAct, programs })
                 <CountdownCell expiresAt={l.expires_at} type={l.membership_type} />
                 <span className="text-muted">Last used</span>
                 <span className="text-ink">{l.last_used_at ? formatDate(l.last_used_at) : "Never"}</span>
+                <span className="text-muted">Created</span>
+                <span className="text-ink">{formatDate(l.created_at)}</span>
                 {l.hwid && (
                   <>
                     <span className="text-muted">HWID</span>
@@ -485,101 +573,118 @@ export default function LicenseTable({ licenses, search, add, onAct, programs })
                   </>
                 )}
               </div>
-              <div className="mt-3 flex flex-wrap gap-1.5 border-t border-line pt-3">
-                {ACTIONS.filter((a) => !a.needsHwid || l.hwid).map((action) => (
-                  <ActionButton key={action.key} action={action} license={l} onAct={onAct} />
-                ))}
+              <div className="mt-3 border-t border-line pt-2.5">
+                <ActionIcons license={l} onAct={onAct} />
               </div>
             </div>
           ))
         )}
-        <Pagination page={page} totalPages={totalPages} setPage={setPage} compact />
+        <div className="flex items-center justify-between px-1">
+          <span className="text-xs text-muted tabular-nums">
+            {paged.length} of {filtered.length}
+          </span>
+          <Pagination page={page} totalPages={totalPages} setPage={setPage} />
+        </div>
       </div>
 
-      {/* Desktop / tablet: table layout */}
-      <div className="panel scrollbar-slim hidden overflow-x-auto sm:block">
-        <table className="w-full text-left text-sm">
-          <thead>
-            <tr className="border-b border-line bg-raised/60">
-              {columns.map((col) => (
-                <th
-                  key={col.key}
-                  onClick={() => col.sortable && toggleSort(col.key)}
-                  className={`whitespace-nowrap px-3 py-3 text-xs font-semibold text-muted ${
-                    col.sortable ? "cursor-pointer select-none hover:text-ink" : ""
-                  }`}
-                >
-                  <span className="inline-flex items-center">
-                    {col.label}
-                    {sortIcon(col.key)}
-                  </span>
-                </th>
-              ))}
-            </tr>
-          </thead>
-          <tbody className="divide-y divide-line">
-            {paged.length === 0 ? (
-              <tr>
-                <td colSpan={columns.length} className="px-4 py-16 text-center text-sm text-muted">
-                  No licenses match your search.
-                </td>
+      {/* Desktop / tablet: table */}
+      <div className="panel hidden overflow-hidden sm:block">
+        <div className="scrollbar-slim overflow-x-auto">
+          <table className="w-full text-left text-sm">
+            <thead>
+              <tr className="border-b border-line bg-raised/50">
+                {columns.map((col) => (
+                  <th
+                    key={col.key}
+                    onClick={() => col.sortable && toggleSort(col.key)}
+                    aria-sort={sort.col === col.key ? (sort.dir === "asc" ? "ascending" : "descending") : undefined}
+                    className={`whitespace-nowrap px-3 py-3 text-xs font-semibold text-muted ${
+                      col.sortable ? "cursor-pointer select-none hover:text-ink" : ""
+                    } ${col.key === "actions" ? "text-right" : ""}`}
+                  >
+                    <span className="inline-flex items-center">
+                      {col.key === "actions" ? "Actions" : col.label}
+                      {sortIcon(col.key)}
+                    </span>
+                  </th>
+                ))}
               </tr>
-            ) : (
-              paged.map((l) => (
-                <tr key={l.id} className="transition-colors hover:bg-raised/70">
-                  <td className="whitespace-nowrap px-3 py-3">
-                    <button
-                      type="button"
-                      onClick={() => copyToClipboard(l.license_code, add)}
-                      title="Copy license code"
-                      className="group inline-flex items-center gap-1.5 font-mono text-xs font-medium text-ink hover:text-accent"
-                    >
-                      {l.license_code}
-                      <Icon name="copy" size={13} className="text-faint group-hover:text-accent" />
-                    </button>
-                  </td>
-                  <td className="whitespace-nowrap px-3 py-3 text-sm capitalize text-ink">
-                    {l.membership_type}
-                  </td>
-                  <td className="whitespace-nowrap px-3 py-3 text-xs text-ink">
-                    {l.owner || "—"}
-                  </td>
-                  <td className="whitespace-nowrap px-3 py-3 text-xs">
-                    <div className="flex flex-wrap gap-1">{formatProgramTypes(l.program_type)}</div>
-                  </td>
-                  <td className="whitespace-nowrap px-3 py-3">
-                    <CountdownCell expiresAt={l.expires_at} type={l.membership_type} />
-                  </td>
-                  <td className="whitespace-nowrap px-3 py-3 text-xs text-muted">
-                    {l.last_used_at ? formatDate(l.last_used_at) : <span className="text-faint">Never</span>}
-                  </td>
-                  <td className="whitespace-nowrap px-3 py-3 text-xs text-muted">
-                    {formatDate(l.created_at)}
-                  </td>
-                  <td className="whitespace-nowrap px-3 py-3">
-                    <StatusCell expiresAt={l.expires_at} type={l.membership_type} status={l.status} />
-                  </td>
-                  <td className="whitespace-nowrap px-3 py-3">
-                    <HwidCell hwid={l.hwid} slots={l.hwid_slots} />
-                  </td>
-                  <td className="px-3 py-3">
-                    <div className="flex items-center gap-1">
-                      {ACTIONS.filter((a) => !a.needsHwid || l.hwid).map((action) => (
-                        <ActionButton key={action.key} action={action} license={l} onAct={onAct} />
-                      ))}
-                    </div>
+            </thead>
+            <tbody className="divide-y divide-line">
+              {paged.length === 0 ? (
+                <tr>
+                  <td colSpan={columns.length}>
+                    <EmptyState filtered={hasFilters} onClearFilters={onClearFilters} />
                   </td>
                 </tr>
-              ))
-            )}
-          </tbody>
-        </table>
-        {totalPages > 1 && (
-          <div className="border-t border-line px-4 py-3">
-            <Pagination page={page} totalPages={totalPages} setPage={setPage} />
-          </div>
-        )}
+              ) : (
+                paged.map((l) => (
+                  <tr key={l.id} className="transition-colors hover:bg-raised/50">
+                    <td className="whitespace-nowrap px-3 py-2.5">
+                      <button
+                        type="button"
+                        onClick={() => copyToClipboard(l.license_code, add)}
+                        title="Copy license code"
+                        className="group inline-flex items-center gap-1.5 font-mono text-xs font-medium text-ink hover:text-accent"
+                      >
+                        {l.license_code}
+                        <Icon name="copy" size={13} className="text-faint group-hover:text-accent" />
+                      </button>
+                    </td>
+                    <td className="whitespace-nowrap px-3 py-2.5 text-sm capitalize text-ink">
+                      {l.membership_type}
+                    </td>
+                    <td className="max-w-[140px] truncate whitespace-nowrap px-3 py-2.5 text-xs text-ink">
+                      {l.owner || "—"}
+                    </td>
+                    <td className="whitespace-nowrap px-3 py-2.5 text-xs">
+                      <div className="flex flex-wrap gap-1">{formatProgramTypes(l.program_type)}</div>
+                    </td>
+                    <td className="whitespace-nowrap px-3 py-2.5">
+                      <CountdownCell expiresAt={l.expires_at} type={l.membership_type} />
+                    </td>
+                    <td className="whitespace-nowrap px-3 py-2.5">
+                      <StatusBadge license={l} />
+                    </td>
+                    <td className="whitespace-nowrap px-3 py-2.5">
+                      <HwidCell hwid={l.hwid} slots={l.hwid_slots} />
+                    </td>
+                    <td className="whitespace-nowrap px-3 py-2.5 text-xs text-muted">
+                      {l.last_used_at ? formatDate(l.last_used_at) : <span className="text-faint">Never</span>}
+                    </td>
+                    <td className="whitespace-nowrap px-3 py-2.5 text-xs text-muted">
+                      {formatDate(l.created_at)}
+                    </td>
+                    <td className="whitespace-nowrap px-3 py-2.5">
+                      <ActionIcons license={l} onAct={onAct} />
+                    </td>
+                  </tr>
+                ))
+              )}
+            </tbody>
+          </table>
+        </div>
+        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-line px-4 py-2.5">
+          <span className="text-xs text-muted tabular-nums">
+            {paged.length} of {filtered.length}
+          </span>
+          <Pagination page={page} totalPages={totalPages} setPage={setPage} />
+        </div>
       </div>
-    </>
+    </div>
   );
+}
+
+function hexToTailwind(hex) {
+  if (!hex) return null;
+  const c = hex.replace("#", "");
+  const r = parseInt(c.substring(0, 2), 16);
+  const g = parseInt(c.substring(2, 4), 16);
+  const b = parseInt(c.substring(4, 6), 16);
+  const brightness = (r * 299 + g * 587 + b * 114) / 1000;
+  return {
+    bg: `rgba(${r},${g},${b},0.12)`,
+    text: brightness > 128 ? `rgba(${r},${g},${b},0.9)` : `rgba(${r},${g},${b},0.95)`,
+    ring: `rgba(${r},${g},${b},0.25)`,
+  };
 }

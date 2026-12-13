@@ -674,11 +674,11 @@ app.post("/api/reset-hwid", adminAuth, adminLimiter, async (req, res) => {
   }
 });
 
-/* ---------- ADMIN: update-license (program_type, owner) ---------- */
+/* ---------- ADMIN: update-license (program_type, owner, hwid_slots) ---------- */
 
 app.post("/api/update-license", adminAuth, adminLimiter, async (req, res) => {
   try {
-    const { license_code, program_type, program_types, owner } = req.body;
+    const { license_code, program_type, program_types, owner, hwid_slots } = req.body;
 
     if (!license_code || !isValidLicenseCode(license_code)) {
       return fail(res, "Invalid license code format");
@@ -695,6 +695,9 @@ app.post("/api/update-license", adminAuth, adminLimiter, async (req, res) => {
 
     const updateData = {};
     if (owner !== undefined) updateData.owner = owner;
+    if (hwid_slots !== undefined) {
+      updateData.hwid_slots = Math.max(1, Math.min(50, parseInt(hwid_slots, 10) || 1));
+    }
 
     if (program_types !== undefined) {
       // Replace with full array
@@ -709,6 +712,10 @@ app.post("/api/update-license", adminAuth, adminLimiter, async (req, res) => {
         if (!current.includes(program_type)) current.push(program_type);
         updateData.program_type = formatProgramTypes(current);
       }
+    }
+
+    if (Object.keys(updateData).length === 0) {
+      return ok(res, { message: "Nothing to update" });
     }
 
     const { error } = await getSupabase()

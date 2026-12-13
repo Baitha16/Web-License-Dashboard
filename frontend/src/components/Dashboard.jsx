@@ -1,29 +1,29 @@
 import { useState, useEffect, useMemo, useCallback } from "react";
 import { api, clearApiKey } from "../lib/api";
-import { useTheme } from "../lib/theme";
 import { VIEW_META } from "../lib/navigation";
+import { getLicenseState } from "../lib/licenseState";
 import Icon from "./Icon";
 import Sidebar from "./Sidebar";
 import Toast from "./Toast";
 import StatsBar from "./StatsBar";
 import Toolbar from "./Toolbar";
 import LicenseTable from "./LicenseTable";
-import { ConfirmModal, PromptModal } from "./Modals";
+import Analytics from "./Analytics";
+import NewLicenseModal from "./NewLicenseModal";
+import { ConfirmModal, PromptModal, SlotsModal } from "./Modals";
+import { parseHwids } from "./LicenseTable";
 
 export default function Dashboard({ onLogout }) {
-  const { dark, toggle: toggleTheme } = useTheme();
   const [sidebarOpen, setSidebarOpen] = useState(false);
+  const [view, setView] = useState("overview");
+  const [light, setLight] = useState(() => localStorage.getItem("theme") === "light");
   const [licenses, setLicenses] = useState([]);
   const [loading, setLoading] = useState(true);
-  const [type, setType] = useState("monthly");
-  const [days, setDays] = useState(30);
-  const [phone, setPhone] = useState("");
-  const [owner, setOwner] = useState("");
-  const [programType, setProgramType] = useState("");
-  const [trialMinutes, setTrialMinutes] = useState(60);
-  const [trialProgramType, setTrialProgramType] = useState("");
-  const [hwidSlots, setHwidSlots] = useState(1);
   const [search, setSearch] = useState("");
+  const [stateFilter, setStateFilter] = useState(null);
+  const [programFilter, setProgramFilter] = useState("all");
+  const [sort, setSort] = useState({ col: "expires_at", dir: "asc" });
+  const [newLicenseOpen, setNewLicenseOpen] = useState(false);
   const [programs, setPrograms] = useState([]);
   const [programSettings, setProgramSettings] = useState({});
   const [settingsSaving, setSettingsSaving] = useState(false);
@@ -31,6 +31,12 @@ export default function Dashboard({ onLogout }) {
   const [toasts, setToasts] = useState([]);
   const [confirmState, setConfirmState] = useState(null);
   const [promptState, setPromptState] = useState(null);
+  const [slotsState, setSlotsState] = useState(null);
+
+  useEffect(() => {
+    document.documentElement.classList.toggle("light", light);
+    localStorage.setItem("theme", light ? "light" : "dark");
+  }, [light]);
 
   const add = useCallback((text, err = false) => {
     const id = Date.now() + Math.random();
@@ -50,13 +56,11 @@ export default function Dashboard({ onLogout }) {
     });
   }, []);
 
-  const changeType = (t) => {
-    setType(t);
-    if (t === "monthly") setDays(30);
-    else if (t === "weekly") setDays(7);
-    else if (t === "yearly") setDays(365);
-    else if (t === "trial") setTrialMinutes(60);
-  };
+  const slotsPrompt = useCallback((code, current, bound) => {
+    return new Promise((resolve) => {
+      setSlotsState({ code, current, bound, resolve });
+    });
+  }, []);
 
   const load = useCallback(async (silent = false) => {
     if (!silent) setLoading(true);
@@ -84,14 +88,6 @@ export default function Dashboard({ onLogout }) {
           };
         });
         setProgramSettings(settings);
-        if (d.programs.length > 0) {
-          setProgramType((prev) =>
-            d.programs.some((p) => p.name === prev) ? prev : d.programs[0].name
-          );
-          setTrialProgramType((prev) =>
-            d.programs.some((p) => p.name === prev) ? prev : d.programs[0].name
-          );
-        }
       }
     } catch (_) {}
   }, []);
@@ -169,30 +165,48 @@ export default function Dashboard({ onLogout }) {
     };
   }, [load, loadSettings, loadPrograms, loadAutoCleanupStatus]);
 
-  function isExpired(l) {
-    return (
-      l.membership_type !== "lifetime" &&
-      l.expires_at &&
-      new Date(l.expires_at).getTime() <= Date.now()
-    );
-  }
-
   const stats = useMemo(() => {
-    const s = { total: licenses.length, active: 0, expired: 0, suspended: 0 };
+    const s = { total: licenses.length, active: 0, expiring: 0, expired: 0, suspended: 0 };
     licenses.forEach((l) => {
-      if (l.status === "suspended") s.suspended++;
-      else if (isExpired(l)) s.expired++;
-      else s.active++;
+      const state = getLicenseState(l);
+      if (state === "suspended") s.suspended++;
+      else if (state === "expired") s.expired++;
+      else {
+        s.active++;
+        if (state === "expiring") s.expiring++;
+      }
     });
     return s;
   }, [licenses]);
 
-  const generate = async () => {
+  const selectState = (key) => {
+    if (key === "total") {
+      setStateFilter(null);
+      setSort({ col: "created_at", dir: "desc" });
+      return;
+    }
+    const next = stateFilter === key ? null : key;
+    setStateFilter(next);
+    if (!next) return;
+    if (next === "active" || next === "expiring" || next === "expired") {
+      setSort({ col: "expires_at", dir: "asc" });
+    } else {
+      setSort({ col: "created_at", dir: "desc" });
+    }
+  };
+
+  const clearFilters = () => {
+    setSearch("");
+    setStateFilter(null);
+    setProgramFilter("all");
+  };
+
+  const generate = async ({ type, days, phone, owner, programType, hwidSlots }) => {
     const body = { membership_type: type };
     if (type !== "lifetime") body.duration_days = +days;
-    if (phone.trim()) body.phone = phone.trim();
-    if (owner.trim()) body.owner = owner.trim();
-    if (programType.trim()) body.program_type = programType.trim();
+    if (phone?.trim()) body.phone = phone.trim();
+    if (owner?.trim()) body.owner = owner.trim();
+    if (programType?.trim()) body.program_type = programType.trim();
     if (hwidSlots > 1) body.hwid_slots = hwidSlots;
     try {
       const d = await api("/api/generate-code", {
@@ -207,10 +221,10 @@ export default function Dashboard({ onLogout }) {
     }
   };
 
-  const genTrial = async () => {
+  const genTrial = async ({ trialMinutes, programType }) => {
     try {
       const body = { trial_minutes: trialMinutes };
-      if (trialProgramType.trim()) body.program_type = trialProgramType.trim();
+      if (programType?.trim()) body.program_type = programType.trim();
       const d = await api("/api/generate-trial", {
         method: "POST",
         body: JSON.stringify(body),
@@ -283,10 +297,17 @@ export default function Dashboard({ onLogout }) {
       if (!d) return;
       body.duration_days = +d;
     }
+    if (endpoint === "update-hwid-slots") {
+      const lic = licenses.find((l) => l.license_code === code);
+      const d = await slotsPrompt(code, lic?.hwid_slots || 1, parseHwids(lic?.hwid).length);
+      if (d === null) return;
+      body.hwid_slots = d;
+    }
     try {
       const endpointMap = {
         "update-program": "update-license",
         "update-owner": "update-license",
+        "update-hwid-slots": "update-license",
       };
       const ep = endpoint === "delete-license" ? "licenses" : endpointMap[endpoint] || endpoint;
       const method = endpoint === "delete-license" ? "DELETE" : "POST";
@@ -362,20 +383,31 @@ export default function Dashboard({ onLogout }) {
     onLogout();
   };
 
-  const meta = VIEW_META[type] || VIEW_META.monthly;
+  const meta = VIEW_META[view] || VIEW_META.overview;
+  const isWorkspacePanel = ["programs", "settings", "cleanup"].includes(view);
 
   return (
     <div className="min-h-screen bg-canvas">
       <Toast toasts={toasts} />
       <ConfirmModal state={confirmState} close={() => setConfirmState(null)} />
       <PromptModal state={promptState} close={() => setPromptState(null)} />
+      <SlotsModal state={slotsState} close={() => setSlotsState(null)} />
+      <NewLicenseModal
+        open={newLicenseOpen}
+        onClose={() => setNewLicenseOpen(false)}
+        programs={programs}
+        onGenerate={generate}
+        onTrial={genTrial}
+      />
 
       <Sidebar
-        type={type}
-        onChange={changeType}
+        view={view}
+        onChange={setView}
         open={sidebarOpen}
         onClose={() => setSidebarOpen(false)}
         onLogout={handleLogout}
+        light={light}
+        onToggleTheme={() => setLight((v) => !v)}
       />
 
       <div className="flex min-h-screen flex-col lg:pl-rail">
@@ -395,97 +427,75 @@ export default function Dashboard({ onLogout }) {
                 {meta.title}
               </h1>
               <p className="mt-0.5 truncate text-xs leading-tight text-muted">
-                {stats.total} total licenses · {stats.active} active
+                {stats.total} licenses · {programs.length} programs
               </p>
-            </div>
-
-            <div className="hidden items-center gap-2 rounded-full bg-success-soft px-3 py-1.5 text-xs font-medium text-success sm:inline-flex">
-              <span className="relative flex h-2 w-2">
-                <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-success opacity-60" />
-                <span className="relative inline-flex h-2 w-2 rounded-full bg-success" />
-              </span>
-              Live
             </div>
 
             <button
               type="button"
-              onClick={toggleTheme}
-              aria-label={dark ? "Switch to light mode" : "Switch to dark mode"}
-              title={dark ? "Switch to light mode" : "Switch to dark mode"}
-              className="rounded-control border border-line p-2 text-muted transition-colors hover:bg-raised hover:text-ink"
+              onClick={() => setNewLicenseOpen(true)}
+              className="btn-primary shrink-0"
             >
-              <Icon name={dark ? "sun" : "moon"} size={18} />
+              <Icon name="plus" size={16} />
+              <span className="hidden sm:inline">New license</span>
             </button>
           </div>
         </header>
 
         <main className="mx-auto w-full max-w-[1600px] flex-1 space-y-4 px-4 py-5 sm:px-6">
-          <StatsBar stats={stats} />
+          {view === "overview" && (
+            <>
+              <StatsBar stats={stats} selected={stateFilter} onSelect={selectState} />
+              {loading ? (
+                <div className="panel space-y-3 p-5" aria-label="Loading licenses">
+                  {[0, 1, 2, 3, 4].map((i) => (
+                    <div key={i} className="flex items-center gap-4">
+                      <div className="h-4 w-32 animate-pulse rounded bg-raised" />
+                      <div className="h-4 w-20 animate-pulse rounded bg-raised" />
+                      <div className="hidden h-4 w-24 animate-pulse rounded bg-raised sm:block" />
+                      <div className="ml-auto hidden h-4 w-16 animate-pulse rounded bg-raised sm:block" />
+                    </div>
+                  ))}
+                </div>
+              ) : (
+                <LicenseTable
+                  licenses={licenses}
+                  search={search}
+                  setSearch={setSearch}
+                  add={add}
+                  onAct={act}
+                  programs={programs}
+                  stateFilter={stateFilter}
+                  onStateFilterChange={setStateFilter}
+                  programFilter={programFilter}
+                  setProgramFilter={setProgramFilter}
+                  sort={sort}
+                  onSortChange={setSort}
+                  onClearFilters={clearFilters}
+                />
+              )}
+            </>
+          )}
 
-          <Toolbar
-            type={type}
-            days={days}
-            onChangeDays={setDays}
-            phone={phone}
-            setPhone={setPhone}
-            owner={owner}
-            setOwner={setOwner}
-            programType={programType}
-            setProgramType={setProgramType}
-            trialMinutes={trialMinutes}
-            setTrialMinutes={setTrialMinutes}
-            trialProgramType={trialProgramType}
-            setTrialProgramType={setTrialProgramType}
-            hwidSlots={hwidSlots}
-            onHwidSlotsChange={setHwidSlots}
-            search={search}
-            setSearch={setSearch}
-            onGenerate={generate}
-            onTrial={genTrial}
-            loading={loading}
-            programs={programs}
-            programSettings={programSettings}
-            onProgramSettingsChange={setProgramSettings}
-            onSaveSettings={saveSettings}
-            settingsSaving={settingsSaving}
-            onAddProgram={addProgram}
-            onUpdateProgram={updateProgram}
-            onDeleteProgram={deleteProgram}
-            cleanupIntervalDays={autoCleanupStatus?.interval_days ?? 3}
-            onSaveCleanupSettings={saveCleanupSettings}
-            autoCleanupStatus={autoCleanupStatus}
-            onRunAutoCleanup={runAutoCleanup}
-          />
+          {view === "analytics" && <Analytics licenses={licenses} programs={programs} />}
 
-          <section>
-            <div className="mb-2.5 flex items-center justify-between gap-3">
-              <h2 className="text-sm font-semibold text-ink">License registry</h2>
-              <span className="text-xs text-muted tabular-nums">
-                {stats.total} records
-              </span>
-            </div>
-
-            {loading ? (
-              <div className="panel space-y-3 p-5" aria-label="Loading licenses">
-                {[0, 1, 2, 3, 4].map((i) => (
-                  <div key={i} className="flex items-center gap-4">
-                    <div className="h-4 w-32 animate-pulse rounded bg-raised" />
-                    <div className="h-4 w-20 animate-pulse rounded bg-raised" />
-                    <div className="hidden h-4 w-24 animate-pulse rounded bg-raised sm:block" />
-                    <div className="ml-auto hidden h-4 w-16 animate-pulse rounded bg-raised sm:block" />
-                  </div>
-                ))}
-              </div>
-            ) : (
-              <LicenseTable
-                licenses={licenses}
-                search={search}
-                add={add}
-                onAct={act}
-                programs={programs}
-              />
-            )}
-          </section>
+          {isWorkspacePanel && (
+            <Toolbar
+              type={view}
+              programs={programs}
+              programSettings={programSettings}
+              onProgramSettingsChange={setProgramSettings}
+              onSaveSettings={saveSettings}
+              settingsSaving={settingsSaving}
+              onAddProgram={addProgram}
+              onUpdateProgram={updateProgram}
+              onDeleteProgram={deleteProgram}
+              cleanupIntervalDays={autoCleanupStatus?.interval_days ?? 3}
+              onSaveCleanupSettings={saveCleanupSettings}
+              autoCleanupStatus={autoCleanupStatus}
+              onRunAutoCleanup={runAutoCleanup}
+            />
+          )}
         </main>
       </div>
     </div>

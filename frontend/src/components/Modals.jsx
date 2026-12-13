@@ -60,6 +60,85 @@ export function ConfirmModal({ state, close }) {
   );
 }
 
+export function SlotsModal({ state, close }) {
+  const [value, setValue] = useState(1);
+
+  useEffect(() => {
+    if (state) setValue(state.current || 1);
+  }, [state]);
+
+  if (!state) return null;
+
+  const bound = state.bound || 0;
+  const set = (v) => setValue(Math.max(1, Math.min(50, v)));
+
+  return (
+    <Shell onClose={close}>
+      <h3 className="text-base font-semibold text-ink">HWID slots</h3>
+      <p className="mt-1 font-mono text-xs text-muted">{state.code}</p>
+
+      <div className="mt-5 flex items-center justify-center gap-5 rounded-control border border-line bg-raised/60 px-4 py-5">
+        <button
+          type="button"
+          onClick={() => set(value - 1)}
+          disabled={value <= 1}
+          aria-label="Decrease slots"
+          className="btn-secondary h-10 w-10 p-0 disabled:opacity-40"
+        >
+          <Icon name="minus" size={16} />
+        </button>
+        <div className="w-16 text-center">
+          <p className="text-3xl font-semibold leading-none tabular-nums text-ink">{value}</p>
+          <p className="mt-1 text-[11px] text-faint">slots</p>
+        </div>
+        <button
+          type="button"
+          onClick={() => set(value + 1)}
+          disabled={value >= 50}
+          aria-label="Increase slots"
+          className="btn-secondary h-10 w-10 p-0 disabled:opacity-40"
+        >
+          <Icon name="plus" size={16} />
+        </button>
+      </div>
+
+      <p className="mt-3 text-xs text-muted">
+        {bound} device{bound === 1 ? "" : "s"} currently bound.
+      </p>
+
+      {value < bound && (
+        <p className="mt-2 rounded-lg bg-warning-soft px-3 py-2 text-xs text-warning">
+          Existing devices stay bound, but new logins will be blocked until devices are removed.
+        </p>
+      )}
+
+      <div className="mt-6 flex justify-end gap-2">
+        <button
+          type="button"
+          onClick={() => {
+            state.resolve(null);
+            close();
+          }}
+          className="btn-secondary"
+        >
+          Cancel
+        </button>
+        <button
+          type="button"
+          onClick={() => {
+            state.resolve(value);
+            close();
+          }}
+          className="btn-primary"
+        >
+          <Icon name="check" size={16} />
+          Save
+        </button>
+      </div>
+    </Shell>
+  );
+}
+
 export function PromptModal({ state, close }) {
   const [val, setVal] = useState(state?.def || "");
   const [checks, setChecks] = useState([]);

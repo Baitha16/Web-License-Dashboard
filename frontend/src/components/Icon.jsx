@@ -3,6 +3,23 @@ import { createElement } from "react";
 /* One icon library for the whole product. Outline by default, currentColor only.
    Paths follow a 24x24 grid with rounded caps so they track the Inter text weight. */
 const icons = {
+  layoutDashboard: (
+    <>
+      <rect x="3" y="3" width="7" height="9" rx="1.5" />
+      <rect x="14" y="3" width="7" height="5" rx="1.5" />
+      <rect x="14" y="12" width="7" height="9" rx="1.5" />
+      <rect x="3" y="16" width="7" height="5" rx="1.5" />
+    </>
+  ),
+  minus: <path d="M5 12h14" />,
+  barChart: (
+    <>
+      <path d="M3 21h18" />
+      <rect x="5" y="10" width="3.5" height="8" rx="1" />
+      <rect x="10.25" y="5" width="3.5" height="13" rx="1" />
+      <rect x="15.5" y="13" width="3.5" height="5" rx="1" />
+    </>
+  ),
   shield: (
     <>
       <path d="M20 13c0 5-3.5 7.5-7.7 8.9a1 1 0 0 1-.6 0C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.2-2.7a1.2 1.2 0 0 1 1.6 0C14.5 3.8 17 5 19 5a1 1 0 0 1 1 1z" />

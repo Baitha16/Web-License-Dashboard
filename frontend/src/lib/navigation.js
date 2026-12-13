@@ -1,49 +1,26 @@
 export const NAV_GROUPS = [
   {
-    label: "Licenses",
+    label: "Workspace",
     items: [
-      { id: "monthly", label: "Monthly", icon: "calendar", hint: "30d" },
-      { id: "weekly", label: "Weekly", icon: "calendarDays", hint: "7d" },
-      { id: "yearly", label: "Yearly", icon: "calendarClock", hint: "365d" },
-      { id: "lifetime", label: "Lifetime", icon: "infinity" },
-      { id: "trial", label: "Trial", icon: "timer" },
-    ],
-  },
-  {
-    label: "Manage",
-    items: [
+      { id: "overview", label: "Overview", icon: "layoutDashboard" },
+      { id: "analytics", label: "Analytics", icon: "barChart" },
       { id: "programs", label: "Programs", icon: "layers" },
       { id: "settings", label: "Settings", icon: "sliders" },
-      { id: "cleanup", label: "Clean Up", icon: "trash" },
+      { id: "cleanup", label: "Cleanup", icon: "trash" },
     ],
   },
 ];
 
 export const VIEW_META = {
-  monthly: {
-    title: "Monthly licenses",
-    description: "Generate a license that stays valid for 30 days.",
-    icon: "calendar",
+  overview: {
+    title: "Overview",
+    description: "Every license at a glance.",
+    icon: "layoutDashboard",
   },
-  weekly: {
-    title: "Weekly licenses",
-    description: "Generate a short-term license valid for 7 days.",
-    icon: "calendarDays",
-  },
-  yearly: {
-    title: "Yearly licenses",
-    description: "Generate a long-term license valid for 365 days.",
-    icon: "calendarClock",
-  },
-  lifetime: {
-    title: "Lifetime licenses",
-    description: "Generate a license that never expires.",
-    icon: "infinity",
-  },
-  trial: {
-    title: "Trial licenses",
-    description: "Issue a limited trial license for a program.",
-    icon: "timer",
+  analytics: {
+    title: "Analytics",
+    description: "Distribution and activity across licenses.",
+    icon: "barChart",
   },
   programs: {
     title: "Programs",
@@ -51,15 +28,15 @@ export const VIEW_META = {
     icon: "layers",
   },
   settings: {
-    title: "Program settings",
+    title: "Settings",
     description: "Set the latest version and support link for each program.",
     icon: "sliders",
   },
   cleanup: {
-    title: "Clean up",
+    title: "Cleanup",
     description: "Remove expired licenses and control the automatic schedule.",
     icon: "trash",
   },
 };
 
-export const DEFAULT_VIEW = "monthly";
+export const DEFAULT_VIEW = "overview";

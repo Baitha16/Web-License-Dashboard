@@ -1,7 +1,7 @@
 import { NAV_GROUPS } from "../lib/navigation";
 import Icon from "./Icon";
 
-export default function Sidebar({ type, onChange, open, onClose, onLogout }) {
+export default function Sidebar({ view, onChange, open, onClose, onLogout, light, onToggleTheme }) {
   const choose = (id) => {
     onChange(id);
     onClose();
@@ -14,7 +14,7 @@ export default function Sidebar({ type, onChange, open, onClose, onLogout }) {
           type="button"
           aria-label="Close navigation"
           onClick={onClose}
-          className="fixed inset-0 z-40 bg-slate-950/50 backdrop-blur-[2px] lg:hidden"
+          className="fixed inset-0 z-40 bg-black/60 backdrop-blur-[2px] lg:hidden"
         />
       )}
 
@@ -54,7 +54,7 @@ export default function Sidebar({ type, onChange, open, onClose, onLogout }) {
               </p>
               <div className="space-y-1">
                 {group.items.map((item) => {
-                  const active = type === item.id;
+                  const active = view === item.id;
                   return (
                     <button
                       type="button"
@@ -76,15 +76,6 @@ export default function Sidebar({ type, onChange, open, onClose, onLogout }) {
                         className={active ? "text-accent" : "text-faint group-hover:text-muted"}
                       />
                       <span className="flex-1 truncate">{item.label}</span>
-                      {item.hint && (
-                        <span
-                          className={`text-[11px] tabular-nums ${
-                            active ? "text-accent/70" : "text-faint"
-                          }`}
-                        >
-                          {item.hint}
-                        </span>
-                      )}
                     </button>
                   );
                 })}
@@ -94,7 +85,22 @@ export default function Sidebar({ type, onChange, open, onClose, onLogout }) {
         </nav>
 
         {/* Footer */}
-        <div className="shrink-0 border-t border-line p-3">
+        <div className="shrink-0 space-y-2 border-t border-line p-3">
+          <div className="flex items-center gap-2 rounded-control bg-raised/60 px-3 py-2 text-xs text-muted">
+            <span className="relative flex h-2 w-2">
+              <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-success opacity-60" />
+              <span className="relative inline-flex h-2 w-2 rounded-full bg-success" />
+            </span>
+            Live · updates every 10s
+          </div>
+          <button
+            type="button"
+            onClick={onToggleTheme}
+            className="flex w-full items-center gap-3 rounded-control px-3 py-2.5 text-sm font-medium text-muted transition-colors hover:bg-raised hover:text-ink"
+          >
+            <Icon name={light ? "moon" : "sun"} size={18} className="text-faint" />
+            <span className="flex-1 text-left">{light ? "Dark mode" : "Light mode"}</span>
+          </button>
           <button
             type="button"
             onClick={onLogout}
@@ -103,7 +109,6 @@ export default function Sidebar({ type, onChange, open, onClose, onLogout }) {
             <Icon name="logout" size={18} className="text-faint" />
             <span className="flex-1 text-left">Log out</span>
           </button>
-          <p className="px-3 pt-2 text-[11px] text-faint">v1.0 · Admin console</p>
         </div>
       </aside>
     </>
