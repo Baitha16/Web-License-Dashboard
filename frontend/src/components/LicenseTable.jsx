@@ -1,5 +1,5 @@
 import { useState, useMemo, useEffect, useRef } from "react";
-import { api } from "../lib/api";
+import Icon from "./Icon";
 
 const PAGE_SIZE = 15;
 
@@ -7,8 +7,11 @@ const PAGE_SIZE = 15;
 function parseHwids(hwid) {
   if (!hwid) return [];
   let p;
-  try { p = JSON.parse(hwid); }
-  catch { return [{ hwid, pool: "nihongo" }]; }
+  try {
+    p = JSON.parse(hwid);
+  } catch {
+    return [{ hwid, pool: "nihongo" }];
+  }
   if (Array.isArray(p)) return p.filter(Boolean).map((h) => ({ hwid: h, pool: "nihongo" }));
   if (p && typeof p === "object") {
     const n = (Array.isArray(p.nihongo) ? p.nihongo : []).filter(Boolean).map((h) => ({ hwid: h, pool: "nihongo" }));
@@ -20,8 +23,12 @@ function parseHwids(hwid) {
 
 function parseProgramTypes(pt) {
   if (!pt) return [];
-  try { const arr = pt.startsWith("[") ? JSON.parse(pt) : [pt]; return Array.isArray(arr) ? arr : [pt]; }
-  catch { return [pt]; }
+  try {
+    const arr = pt.startsWith("[") ? JSON.parse(pt) : [pt];
+    return Array.isArray(arr) ? arr : [pt];
+  } catch {
+    return [pt];
+  }
 }
 
 function HwidCell({ hwid, slots }) {
@@ -36,38 +43,49 @@ function HwidCell({ hwid, slots }) {
 
   useEffect(() => {
     if (!open) return;
-    const close = (e) => { if (ref.current && !ref.current.contains(e.target)) setOpen(false); };
+    const close = (e) => {
+      if (ref.current && !ref.current.contains(e.target)) setOpen(false);
+    };
     document.addEventListener("mousedown", close);
     return () => document.removeEventListener("mousedown", close);
   }, [open]);
 
-  if (!hwid) return <span className="text-slate-300 dark:text-slate-600">-</span>;
+  if (!hwid) return <span className="text-faint">—</span>;
 
   return (
     <div ref={ref} className="relative inline-block">
       <button
+        type="button"
         onClick={() => setOpen(!open)}
-        className="inline-flex items-center gap-1 rounded-md border border-slate-200 px-2 py-0.5 text-xs font-mono text-slate-600 hover:bg-slate-50 dark:border-slate-600 dark:text-slate-400 dark:hover:bg-slate-700"
+        aria-expanded={open}
+        className="inline-flex items-center gap-1.5 rounded-lg border border-line bg-surface px-2 py-1 font-mono text-xs text-muted transition-colors hover:bg-raised hover:text-ink"
       >
-        <svg className="h-3 w-3" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
-          <rect x="3" y="11" width="18" height="11" rx="2" ry="2" /><path d="M7 11V7a5 5 0 0110 0v4" />
-        </svg>
+        <Icon name="cpu" size={13} />
         {count}
       </button>
       {open && (
-        <div className="absolute left-0 top-full z-50 mt-1 min-w-[240px] rounded-lg border border-slate-200 bg-white p-2 shadow-lg dark:border-slate-600 dark:bg-slate-800">
-          <div className="mb-1 px-1 text-[10px] font-semibold uppercase tracking-wider text-slate-400">
-            Nihongo {nihongoCount}/{nihongoMax} · Lainnya {othersCount}/{maxSlots}
+        <div className="absolute left-0 top-full z-50 mt-1.5 min-w-[260px] rounded-control border border-line bg-surface p-2.5 shadow-float">
+          <div className="mb-2 px-1 text-[11px] font-medium text-muted">
+            Nihongo {nihongoCount}/{nihongoMax} · Others {othersCount}/{maxSlots}
           </div>
           {list.length === 0 ? (
-            <div className="px-1 text-xs text-slate-400">No HWID bound</div>
+            <div className="px-1 py-1 text-xs text-faint">No HWID bound</div>
           ) : (
             list.map((item, i) => (
-              <div key={i} className="flex items-center gap-2 rounded px-1 py-0.5 text-xs font-mono text-slate-700 hover:bg-slate-50 dark:text-slate-300 dark:hover:bg-slate-700">
-                <span className="shrink-0 text-[10px] text-slate-400">{i + 1}.</span>
+              <div
+                key={i}
+                className="flex items-center gap-2 rounded-lg px-1.5 py-1 font-mono text-xs text-ink hover:bg-raised"
+              >
+                <span className="shrink-0 text-[10px] text-faint">{i + 1}.</span>
                 <span className="truncate">{item.hwid}</span>
-                <span className={`ml-auto shrink-0 rounded px-1 text-[9px] ${item.pool === "nihongo" ? "bg-blue-100 text-blue-600 dark:bg-blue-950 dark:text-blue-400" : "bg-slate-100 text-slate-500 dark:bg-slate-700 dark:text-slate-400"}`}>
-                  {item.pool === "nihongo" ? "N5" : "Other"}
+                <span
+                  className={`ml-auto shrink-0 rounded px-1.5 py-0.5 text-[10px] font-medium ${
+                    item.pool === "nihongo"
+                      ? "bg-accent-soft text-accent"
+                      : "bg-raised text-muted"
+                  }`}
+                >
+                  {item.pool === "nihongo" ? "Nihongo" : "Other"}
                 </span>
               </div>
             ))
@@ -83,8 +101,10 @@ function isExpired(expiresAt) {
 }
 
 function CountdownCell({ expiresAt, type }) {
-  if (type === "lifetime") return <span>Lifetime</span>;
-  if (!expiresAt) return <span className="text-slate-300 dark:text-slate-600">-</span>;
+  if (type === "lifetime") {
+    return <span className="text-xs font-medium text-accent">Lifetime</span>;
+  }
+  if (!expiresAt) return <span className="text-faint">—</span>;
 
   const calc = () => {
     const diff = new Date(expiresAt).getTime() - Date.now();
@@ -104,10 +124,10 @@ function CountdownCell({ expiresAt, type }) {
     return () => clearInterval(id);
   }, [expiresAt]);
 
-  if (!time) return <span className="text-red-500 font-medium">Expired</span>;
+  if (!time) return <span className="text-xs font-medium text-danger">Expired</span>;
 
   return (
-    <span className="font-mono text-xs tabular-nums">
+    <span className="font-mono text-xs tabular-nums text-muted">
       {time.d > 0 && `${time.d}d `}{time.h}h {time.m}m {time.s}s
     </span>
   );
@@ -121,33 +141,25 @@ function StatusCell({ expiresAt, type, status }) {
     return () => clearInterval(id);
   }, []);
 
-  if (status === "suspended") {
-    return (
-      <span className="inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-medium bg-amber-50 text-amber-700 ring-1 ring-inset ring-amber-600/20 dark:bg-amber-950 dark:text-amber-400 dark:ring-amber-500/30">
-        Suspended
-      </span>
-    );
-  }
-
-  const expired = type !== "lifetime" && (!expiresAt || new Date(expiresAt).getTime() <= now);
-
-  if (expired) {
-    return (
-      <span className="inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-medium bg-red-50 text-red-700 ring-1 ring-inset ring-red-600/20 dark:bg-red-950 dark:text-red-400 dark:ring-red-500/30">
-        Expired
-      </span>
-    );
-  }
+  const tone =
+    status === "suspended"
+      ? { label: "Suspended", cls: "bg-warning-soft text-warning", dot: "bg-warning" }
+      : type !== "lifetime" && (!expiresAt || new Date(expiresAt).getTime() <= now)
+        ? { label: "Expired", cls: "bg-danger-soft text-danger", dot: "bg-danger" }
+        : { label: "Active", cls: "bg-success-soft text-success", dot: "bg-success" };
 
   return (
-      <span className="inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-medium bg-emerald-50 text-emerald-700 ring-1 ring-inset ring-emerald-600/20 dark:bg-emerald-950 dark:text-emerald-400 dark:ring-emerald-500/30">
-        Active
-      </span>
+    <span
+      className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-medium ${tone.cls}`}
+    >
+      <span className={`h-1.5 w-1.5 rounded-full ${tone.dot}`} />
+      {tone.label}
+    </span>
   );
 }
 
 function formatDate(d) {
-  if (!d) return "-";
+  if (!d) return "—";
   const date = new Date(d);
   const now = Date.now();
   const diff = date.getTime() - now;
@@ -175,7 +187,7 @@ const columns = [
   { key: "owner", label: "Owner", sortable: true },
   { key: "program_type", label: "Program", sortable: true },
   { key: "expires_at", label: "Expires", sortable: true },
-  { key: "last_used_at", label: "Last Used", sortable: true },
+  { key: "last_used_at", label: "Last used", sortable: true },
   { key: "created_at", label: "Created", sortable: true },
   { key: "status", label: "Status", sortable: true },
   { key: "hwid", label: "HWID", sortable: true },
@@ -196,6 +208,122 @@ function hexToTailwind(hex) {
   };
 }
 
+const ACTIONS = [
+  {
+    key: "update-program",
+    label: "Program",
+    icon: "layers",
+    msg: "Program Updated",
+    tone: "hover:bg-accent-soft hover:text-accent",
+  },
+  {
+    key: "update-owner",
+    label: "Owner",
+    icon: "user",
+    msg: "Owner Updated",
+    tone: "hover:bg-accent-soft hover:text-accent",
+  },
+  {
+    key: "extend-license",
+    label: "Extend",
+    icon: "calendarClock",
+    msg: "Extended",
+    tone: "hover:bg-success-soft hover:text-success",
+  },
+  {
+    key: "reset-hwid",
+    label: "HWID",
+    icon: "rotate",
+    msg: "HWID Reset",
+    tone: "hover:bg-warning-soft hover:text-warning",
+    needsHwid: true,
+  },
+  {
+    key: "suspend-license",
+    label: "Suspend",
+    icon: "ban",
+    msg: "Suspended",
+    tone: "hover:bg-warning-soft hover:text-warning",
+  },
+  {
+    key: "delete-license",
+    label: "Delete",
+    icon: "trash",
+    msg: "Deleted",
+    tone: "hover:bg-danger-soft hover:text-danger",
+  },
+];
+
+function ActionButton({ action, license, onAct }) {
+  const suspended = license.status === "suspended";
+  const expired = license.status === "expired";
+  const isSuspend = action.key === "suspend-license";
+  const label = isSuspend && suspended ? "Unsuspend" : action.label;
+  const icon = isSuspend && suspended ? "play" : action.icon;
+  const msg = isSuspend && suspended ? "Unsuspended" : action.msg;
+  const disabled = expired && (action.key === "extend-license" || isSuspend && !suspended);
+
+  return (
+    <button
+      type="button"
+      disabled={disabled}
+      onClick={() => onAct(license.license_code, action.key, msg)}
+      title={label}
+      className={`inline-flex items-center gap-1.5 rounded-lg border border-line bg-surface px-2 py-1.5 text-xs font-medium text-muted transition-colors ${action.tone} disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-surface disabled:hover:text-muted`}
+    >
+      <Icon name={icon} size={13} />
+      {label}
+    </button>
+  );
+}
+
+function EmptyState({ filtered }) {
+  return (
+    <div className="panel flex flex-col items-center justify-center px-6 py-16 text-center">
+      <div className="mb-4 grid h-12 w-12 place-items-center rounded-xl bg-raised text-faint">
+        <Icon name={filtered ? "search" : "key"} size={22} />
+      </div>
+      <p className="text-sm font-medium text-ink">
+        {filtered ? "No matching licenses" : "No licenses yet"}
+      </p>
+      <p className="mt-1.5 max-w-sm text-xs text-muted">
+        {filtered
+          ? "Try a different code, owner, program or status."
+          : "Generate your first license using the panel above."}
+      </p>
+    </div>
+  );
+}
+
+function Pagination({ page, totalPages, setPage, compact = false }) {
+  if (totalPages <= 1) return null;
+  return (
+    <div className="flex items-center justify-center gap-3 py-1">
+      <button
+        type="button"
+        disabled={page === 0}
+        onClick={() => setPage((p) => p - 1)}
+        className="btn-secondary px-3 py-1.5 text-xs disabled:opacity-40"
+      >
+        <Icon name="chevronLeft" size={14} />
+        {!compact && "Prev"}
+      </button>
+      <span className="text-xs text-muted tabular-nums">
+        {page + 1} / {totalPages}
+      </span>
+      <button
+        type="button"
+        disabled={page >= totalPages - 1}
+        onClick={() => setPage((p) => p + 1)}
+        className="btn-secondary px-3 py-1.5 text-xs disabled:opacity-40"
+      >
+        {!compact && "Next"}
+        <Icon name="chevronRight" size={14} />
+      </button>
+    </div>
+  );
+}
+
 export default function LicenseTable({ licenses, search, add, onAct, programs }) {
   const [sortCol, setSortCol] = useState("created_at");
   const [sortDir, setSortDir] = useState("desc");
@@ -203,7 +331,9 @@ export default function LicenseTable({ licenses, search, add, onAct, programs })
 
   const programColorMap = useMemo(() => {
     const map = {};
-    programs.forEach(p => { map[p.name] = hexToTailwind(p.color); });
+    programs.forEach((p) => {
+      map[p.name] = hexToTailwind(p.color);
+    });
     return map;
   }, [programs]);
 
@@ -216,13 +346,18 @@ export default function LicenseTable({ licenses, search, add, onAct, programs })
         l.membership_type.toLowerCase().includes(q) ||
         l.status.toLowerCase().includes(q) ||
         (l.owner && l.owner.toLowerCase().includes(q)) ||
-        (l.program_type && parseProgramTypes(l.program_type).some(p => p.toLowerCase().includes(q)))
+        (l.program_type && parseProgramTypes(l.program_type).some((p) => p.toLowerCase().includes(q)))
     );
   }, [licenses, search]);
 
   function effectiveStatus(l) {
     if (l.status === "suspended") return "suspended";
-    if (l.membership_type !== "lifetime" && l.expires_at && new Date(l.expires_at).getTime() <= Date.now()) return "expired";
+    if (
+      l.membership_type !== "lifetime" &&
+      l.expires_at &&
+      new Date(l.expires_at).getTime() <= Date.now()
+    )
+      return "expired";
     return l.status;
   }
 
@@ -264,177 +399,164 @@ export default function LicenseTable({ licenses, search, add, onAct, programs })
 
   function sortIcon(col) {
     if (sortCol !== col) return null;
-    return <span className="ml-1 text-indigo-500">{sortDir === "asc" ? "↑" : "↓"}</span>;
+    return <Icon name={sortDir === "asc" ? "arrowUp" : "arrowDown"} size={13} className="ml-1 inline-block text-accent" />;
   }
 
   function formatProgramTypes(pt) {
-    if (!pt) return "-";
+    if (!pt) return "—";
     const list = parseProgramTypes(pt);
-    if (list.length === 0) return "-";
+    if (list.length === 0) return "—";
     return list.map((p) => {
       const colors = programColorMap[p];
       const style = colors
-        ? { backgroundColor: colors.bg, color: colors.text, boxShadow: `0 0 0 1px ${colors.ring}` }
+        ? { backgroundColor: colors.bg, color: colors.text, boxShadow: `inset 0 0 0 1px ${colors.ring}` }
         : {};
       return (
-        <span key={p} className="inline-block rounded-full px-2 py-0.5 text-xs font-medium" style={style}>{p}</span>
+        <span
+          key={p}
+          className="inline-block whitespace-nowrap rounded-full px-2 py-0.5 text-[11px] font-medium"
+          style={style}
+        >
+          {p}
+        </span>
       );
     });
   }
 
-  if (!licenses.length) {
-    return (
-      <div className="rounded-xl border border-slate-200 bg-white p-12 text-center shadow-sm dark:border-slate-700 dark:bg-slate-800">
-        <p className="text-sm text-slate-400">No licenses yet.</p>
-      </div>
-    );
-  }
+  if (!licenses.length) return <EmptyState filtered={false} />;
 
   return (
     <>
-      {/* --- MOBILE: card layout --- */}
+      {/* Mobile: card layout */}
       <div className="space-y-3 sm:hidden">
-        <div className="flex flex-wrap items-center gap-1.5 pb-1">
-          <span className="text-xs font-medium text-slate-400">Sort:</span>
-          {columns.filter((c) => c.sortable).map((col) => (
-            <button
-              key={col.key}
-              onClick={() => toggleSort(col.key)}
-              className={`rounded-md border px-2 py-1 text-xs font-medium transition-colors ${
-                sortCol === col.key
-                  ? "border-indigo-500 bg-indigo-50 text-indigo-600 dark:bg-indigo-950 dark:text-indigo-400"
-                  : "border-slate-200 text-slate-500 hover:bg-slate-50 dark:border-slate-600 dark:text-slate-400 dark:hover:bg-slate-700"
-              }`}
-            >
-              {col.label}
-              {sortIcon(col.key)}
-            </button>
-          ))}
+        <div className="scrollbar-slim flex items-center gap-1.5 overflow-x-auto pb-1">
+          <span className="shrink-0 text-xs font-medium text-muted">Sort</span>
+          {columns
+            .filter((c) => c.sortable)
+            .map((col) => (
+              <button
+                key={col.key}
+                type="button"
+                onClick={() => toggleSort(col.key)}
+                className={`shrink-0 rounded-lg border px-2.5 py-1.5 text-xs font-medium transition-colors ${
+                  sortCol === col.key
+                    ? "border-accent/30 bg-accent-soft text-accent"
+                    : "border-line bg-surface text-muted hover:bg-raised"
+                }`}
+              >
+                {col.label}
+                {sortIcon(col.key)}
+              </button>
+            ))}
         </div>
+
         {paged.length === 0 ? (
-          <div className="rounded-xl border border-slate-200 bg-white p-12 text-center shadow-sm dark:border-slate-700 dark:bg-slate-800">
-            <p className="text-sm text-slate-400">No licenses match your search.</p>
-          </div>
+          <EmptyState filtered />
         ) : (
           paged.map((l) => (
-            <div
-              key={l.id}
-              className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm dark:border-slate-700 dark:bg-slate-800"
-            >
+            <div key={l.id} className="panel p-4">
               <div className="flex items-start justify-between gap-2">
                 <button
+                  type="button"
                   onClick={() => copyToClipboard(l.license_code, add)}
-                  className="inline-flex items-center gap-1 font-mono text-xs font-semibold text-slate-700 hover:text-indigo-600 dark:text-slate-200 dark:hover:text-indigo-400"
+                  title="Copy license code"
+                  className="group inline-flex min-w-0 items-center gap-1.5 font-mono text-xs font-semibold text-ink hover:text-accent"
                 >
-                  {l.license_code}
-                  <svg className="h-3 w-3 shrink-0 text-slate-300 dark:text-slate-600" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
-                    <rect x="9" y="9" width="13" height="13" rx="2" ry="2" /><path d="M5 15H4a2 2 0 01-2-2V4a2 2 0 012-2h9a2 2 0 012 2v1" />
-                  </svg>
+                  <span className="truncate">{l.license_code}</span>
+                  <Icon name="copy" size={13} className="text-faint group-hover:text-accent" />
                 </button>
                 <StatusCell expiresAt={l.expires_at} type={l.membership_type} status={l.status} />
               </div>
-              <div className="mt-2 grid grid-cols-2 gap-x-4 gap-y-1 text-xs">
-                <span className="text-slate-400">Type</span><span className="text-slate-700 dark:text-slate-300 capitalize">{l.membership_type}</span>
-                <span className="text-slate-400">Owner</span><span className="text-slate-700 dark:text-slate-300 truncate">{l.owner || "-"}</span>
-                <span className="text-slate-400">Program</span><span className="text-slate-700 dark:text-slate-300 truncate flex flex-wrap gap-1">{formatProgramTypes(l.program_type)}</span>
-                <span className="text-slate-400">Expires</span><CountdownCell expiresAt={l.expires_at} type={l.membership_type} />
-                  {l.hwid && <><span className="text-slate-400">HWID</span><HwidCell hwid={l.hwid} slots={l.hwid_slots} /></>}
-              </div>
-              <div className="mt-3 flex flex-wrap gap-1.5 border-t border-slate-100 pt-3 dark:border-slate-700">
-                <button onClick={() => onAct(l.license_code, "update-program", "Program Updated")} className="rounded-md border border-slate-200 px-2 py-1 text-xs font-medium text-slate-600 hover:bg-violet-50 hover:text-violet-600 dark:border-slate-600 dark:text-slate-400 dark:hover:bg-violet-950 dark:hover:text-violet-400">Program</button>
-                <button onClick={() => onAct(l.license_code, "update-owner", "Owner Updated")} className="rounded-md border border-slate-200 px-2 py-1 text-xs font-medium text-slate-600 hover:bg-teal-50 hover:text-teal-600 dark:border-slate-600 dark:text-slate-400 dark:hover:bg-teal-950 dark:hover:text-teal-400">Owner</button>
-                <button disabled={l.status === "expired"} onClick={() => onAct(l.license_code, "extend-license", "Extended")} className="rounded-md border border-slate-200 px-2 py-1 text-xs font-medium text-slate-600 hover:bg-indigo-50 hover:text-indigo-600 disabled:cursor-not-allowed disabled:opacity-40 dark:border-slate-600 dark:text-slate-400 dark:hover:bg-indigo-950 dark:hover:text-indigo-400">Extend</button>
-                {l.hwid && <button onClick={() => onAct(l.license_code, "reset-hwid", "HWID Reset")} className="rounded-md border border-orange-200 px-2 py-1 text-xs font-medium text-orange-600 hover:bg-orange-50 dark:border-orange-800 dark:text-orange-400 dark:hover:bg-orange-950">HWID</button>}
-                {l.status === "suspended" ? (
-                  <button onClick={() => onAct(l.license_code, "suspend-license", "Unsuspended")} className="rounded-md border border-emerald-200 px-2 py-1 text-xs font-medium text-emerald-600 hover:bg-emerald-50 dark:border-emerald-800 dark:text-emerald-400 dark:hover:bg-emerald-950">Unsuspend</button>
-                ) : (
-                  <button disabled={l.status === "expired"} onClick={() => onAct(l.license_code, "suspend-license", "Suspended")} className="rounded-md border border-slate-200 px-2 py-1 text-xs font-medium text-slate-600 hover:bg-amber-50 hover:text-amber-600 disabled:cursor-not-allowed disabled:opacity-40 dark:border-slate-600 dark:text-slate-400 dark:hover:bg-amber-950 dark:hover:text-amber-400">Suspend</button>
+              <div className="mt-3 grid grid-cols-2 gap-x-4 gap-y-2 text-xs">
+                <span className="text-muted">Type</span>
+                <span className="capitalize text-ink">{l.membership_type}</span>
+                <span className="text-muted">Owner</span>
+                <span className="truncate text-ink">{l.owner || "—"}</span>
+                <span className="text-muted">Program</span>
+                <span className="flex flex-wrap gap-1 text-ink">{formatProgramTypes(l.program_type)}</span>
+                <span className="text-muted">Expires</span>
+                <CountdownCell expiresAt={l.expires_at} type={l.membership_type} />
+                <span className="text-muted">Last used</span>
+                <span className="text-ink">{l.last_used_at ? formatDate(l.last_used_at) : "Never"}</span>
+                {l.hwid && (
+                  <>
+                    <span className="text-muted">HWID</span>
+                    <HwidCell hwid={l.hwid} slots={l.hwid_slots} />
+                  </>
                 )}
-                <button onClick={() => onAct(l.license_code, "delete-license", "Deleted")} className="rounded-md border border-slate-200 px-2 py-1 text-xs font-medium text-slate-600 hover:bg-red-50 hover:text-red-600 dark:border-slate-600 dark:text-slate-400 dark:hover:bg-red-950 dark:hover:text-red-400">Delete</button>
+              </div>
+              <div className="mt-3 flex flex-wrap gap-1.5 border-t border-line pt-3">
+                {ACTIONS.filter((a) => !a.needsHwid || l.hwid).map((action) => (
+                  <ActionButton key={action.key} action={action} license={l} onAct={onAct} />
+                ))}
               </div>
             </div>
           ))
         )}
-        {totalPages > 1 && (
-          <div className="flex items-center justify-center gap-2">
-            <button disabled={page === 0} onClick={() => setPage((p) => p - 1)} className="rounded-md border border-slate-200 px-3 py-1.5 text-xs font-medium text-slate-600 hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-40 dark:border-slate-600 dark:text-slate-400 dark:hover:bg-slate-700">Prev</button>
-            <span className="text-xs text-slate-400">Page {page + 1} of {totalPages}</span>
-            <button disabled={page >= totalPages - 1} onClick={() => setPage((p) => p + 1)} className="rounded-md border border-slate-200 px-3 py-1.5 text-xs font-medium text-slate-600 hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-40 dark:border-slate-600 dark:text-slate-400 dark:hover:bg-slate-700">Next</button>
-          </div>
-        )}
+        <Pagination page={page} totalPages={totalPages} setPage={setPage} compact />
       </div>
 
-      {/* --- DESKTOP/TABLET: table layout --- */}
-      <div className="hidden sm:block rounded-xl border border-slate-200 bg-white shadow-sm dark:border-slate-700 dark:bg-slate-800" style={{ overflowX: "auto" }}>
+      {/* Desktop / tablet: table layout */}
+      <div className="panel scrollbar-slim hidden overflow-x-auto sm:block">
         <table className="w-full text-left text-sm">
           <thead>
-            <tr className="border-b border-slate-100 bg-slate-50/50 dark:border-slate-700 dark:bg-slate-800/50">
+            <tr className="border-b border-line bg-raised/60">
               {columns.map((col) => (
-                  <th
-                    key={col.key}
-                    className={`px-3 py-3 text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400 whitespace-nowrap ${
-                      col.sortable ? "cursor-pointer select-none hover:text-slate-700 dark:hover:text-slate-200" : ""
-                    }`}
-                    onClick={() => col.sortable && toggleSort(col.key)}
-                  >
+                <th
+                  key={col.key}
+                  onClick={() => col.sortable && toggleSort(col.key)}
+                  className={`whitespace-nowrap px-3 py-3 text-xs font-semibold text-muted ${
+                    col.sortable ? "cursor-pointer select-none hover:text-ink" : ""
+                  }`}
+                >
+                  <span className="inline-flex items-center">
                     {col.label}
                     {sortIcon(col.key)}
-                  </th>
+                  </span>
+                </th>
               ))}
             </tr>
           </thead>
-          <tbody className="divide-y divide-slate-100 dark:divide-slate-700">
-            {sorted.length === 0 ? (
+          <tbody className="divide-y divide-line">
+            {paged.length === 0 ? (
               <tr>
-                <td colSpan={columns.length} className="px-4 py-12 text-center text-sm text-slate-400">
+                <td colSpan={columns.length} className="px-4 py-16 text-center text-sm text-muted">
                   No licenses match your search.
                 </td>
               </tr>
             ) : (
               paged.map((l) => (
-                <tr
-                  key={l.id}
-                  className="transition-colors hover:bg-indigo-50/40 dark:hover:bg-indigo-950/30"
-                >
+                <tr key={l.id} className="transition-colors hover:bg-raised/70">
                   <td className="whitespace-nowrap px-3 py-3">
                     <button
+                      type="button"
                       onClick={() => copyToClipboard(l.license_code, add)}
-                      className="group inline-flex items-center gap-1.5 font-mono text-xs text-slate-700 hover:text-indigo-600 dark:text-slate-300 dark:hover:text-indigo-400"
+                      title="Copy license code"
+                      className="group inline-flex items-center gap-1.5 font-mono text-xs font-medium text-ink hover:text-accent"
                     >
                       {l.license_code}
-                      <svg
-                        className="h-3.5 w-3.5 text-slate-300 transition-opacity group-hover:text-indigo-400 dark:text-slate-600"
-                        fill="none"
-                        viewBox="0 0 24 24"
-                        stroke="currentColor"
-                        strokeWidth={2}
-                      >
-                        <rect x="9" y="9" width="13" height="13" rx="2" ry="2" />
-                        <path d="M5 15H4a2 2 0 01-2-2V4a2 2 0 012-2h9a2 2 0 012 2v1" />
-                      </svg>
+                      <Icon name="copy" size={13} className="text-faint group-hover:text-accent" />
                     </button>
                   </td>
-                  <td className="whitespace-nowrap px-3 py-3 text-sm capitalize text-slate-700 dark:text-slate-300">
+                  <td className="whitespace-nowrap px-3 py-3 text-sm capitalize text-ink">
                     {l.membership_type}
                   </td>
-                  <td className="whitespace-nowrap px-3 py-3 text-xs text-slate-700 dark:text-slate-300">
-                    {l.owner || "-"}
+                  <td className="whitespace-nowrap px-3 py-3 text-xs text-ink">
+                    {l.owner || "—"}
                   </td>
-                  <td className="whitespace-nowrap px-3 py-3 text-xs text-slate-700 dark:text-slate-300">
+                  <td className="whitespace-nowrap px-3 py-3 text-xs">
                     <div className="flex flex-wrap gap-1">{formatProgramTypes(l.program_type)}</div>
                   </td>
-                  <td className="whitespace-nowrap px-3 py-3 text-xs text-slate-500">
+                  <td className="whitespace-nowrap px-3 py-3">
                     <CountdownCell expiresAt={l.expires_at} type={l.membership_type} />
                   </td>
-                  <td className="px-3 py-3 text-xs text-slate-500">
-                    {l.last_used_at ? formatDate(l.last_used_at) : (
-                      <span className="text-slate-300 dark:text-slate-600">Never</span>
-                    )}
+                  <td className="whitespace-nowrap px-3 py-3 text-xs text-muted">
+                    {l.last_used_at ? formatDate(l.last_used_at) : <span className="text-faint">Never</span>}
                   </td>
-                  <td className="px-3 py-3 text-xs text-slate-500">
+                  <td className="whitespace-nowrap px-3 py-3 text-xs text-muted">
                     {formatDate(l.created_at)}
                   </td>
-                  <td className="px-3 py-3">
+                  <td className="whitespace-nowrap px-3 py-3">
                     <StatusCell expiresAt={l.expires_at} type={l.membership_type} status={l.status} />
                   </td>
                   <td className="whitespace-nowrap px-3 py-3">
@@ -442,55 +564,9 @@ export default function LicenseTable({ licenses, search, add, onAct, programs })
                   </td>
                   <td className="px-3 py-3">
                     <div className="flex items-center gap-1">
-                      <button
-                        onClick={() => onAct(l.license_code, "update-program", "Program Updated")}
-                        className="rounded-md border border-slate-200 px-2 py-1 text-xs font-medium text-slate-600 transition-colors hover:bg-violet-50 hover:text-violet-600 dark:border-slate-600 dark:text-slate-400 dark:hover:bg-violet-950 dark:hover:text-violet-400"
-                      >
-                        Program
-                      </button>
-                      <button
-                        onClick={() => onAct(l.license_code, "update-owner", "Owner Updated")}
-                        className="rounded-md border border-slate-200 px-2 py-1 text-xs font-medium text-slate-600 transition-colors hover:bg-teal-50 hover:text-teal-600 dark:border-slate-600 dark:text-slate-400 dark:hover:bg-teal-950 dark:hover:text-teal-400"
-                      >
-                        Owner
-                      </button>
-                      <button
-                        disabled={l.status === "expired"}
-                        onClick={() => onAct(l.license_code, "extend-license", "Extended")}
-                        className="rounded-md border border-slate-200 px-2 py-1 text-xs font-medium text-slate-600 transition-colors hover:bg-indigo-50 hover:text-indigo-600 disabled:cursor-not-allowed disabled:opacity-40 dark:border-slate-600 dark:text-slate-400 dark:hover:bg-indigo-950 dark:hover:text-indigo-400"
-                      >
-                        Extend
-                      </button>
-                      {l.hwid && (
-                        <button
-                          onClick={() => onAct(l.license_code, "reset-hwid", "HWID Reset")}
-                          className="rounded-md border border-orange-200 px-2 py-1 text-xs font-medium text-orange-600 transition-colors hover:bg-orange-50 dark:border-orange-800 dark:text-orange-400 dark:hover:bg-orange-950"
-                        >
-                          HWID
-                        </button>
-                      )}
-                      {l.status === "suspended" ? (
-                        <button
-                          onClick={() => onAct(l.license_code, "suspend-license", "Unsuspended")}
-                          className="rounded-md border border-emerald-200 px-2 py-1 text-xs font-medium text-emerald-600 transition-colors hover:bg-emerald-50 dark:border-emerald-800 dark:text-emerald-400 dark:hover:bg-emerald-950"
-                        >
-                          Unsuspend
-                        </button>
-                      ) : (
-                        <button
-                          disabled={l.status === "expired"}
-                          onClick={() => onAct(l.license_code, "suspend-license", "Suspended")}
-                          className="rounded-md border border-slate-200 px-2 py-1 text-xs font-medium text-slate-600 transition-colors hover:bg-amber-50 hover:text-amber-600 disabled:cursor-not-allowed disabled:opacity-40 dark:border-slate-600 dark:text-slate-400 dark:hover:bg-amber-950 dark:hover:text-amber-400"
-                        >
-                          Suspend
-                        </button>
-                      )}
-                      <button
-                        onClick={() => onAct(l.license_code, "delete-license", "Deleted")}
-                        className="rounded-md border border-slate-200 px-2 py-1 text-xs font-medium text-slate-600 transition-colors hover:bg-red-50 hover:text-red-600 dark:border-slate-600 dark:text-slate-400 dark:hover:bg-red-950 dark:hover:text-red-400"
-                      >
-                        Delete
-                      </button>
+                      {ACTIONS.filter((a) => !a.needsHwid || l.hwid).map((action) => (
+                        <ActionButton key={action.key} action={action} license={l} onAct={onAct} />
+                      ))}
                     </div>
                   </td>
                 </tr>
@@ -498,29 +574,12 @@ export default function LicenseTable({ licenses, search, add, onAct, programs })
             )}
           </tbody>
         </table>
-
-      {totalPages > 1 && (
-        <div className="flex items-center justify-center gap-2 border-t border-slate-100 px-4 py-3 dark:border-slate-700">
-          <button
-            disabled={page === 0}
-            onClick={() => setPage((p) => p - 1)}
-            className="rounded-md border border-slate-200 px-3 py-1.5 text-xs font-medium text-slate-600 transition-colors hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-40 dark:border-slate-600 dark:text-slate-400 dark:hover:bg-slate-700"
-          >
-            Prev
-          </button>
-          <span className="text-xs text-slate-400">
-            Page {page + 1} of {totalPages}
-          </span>
-          <button
-            disabled={page >= totalPages - 1}
-            onClick={() => setPage((p) => p + 1)}
-            className="rounded-md border border-slate-200 px-3 py-1.5 text-xs font-medium text-slate-600 transition-colors hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-40 dark:border-slate-600 dark:text-slate-400 dark:hover:bg-slate-700"
-          >
-            Next
-          </button>
-        </div>
-      )}
-    </div>
+        {totalPages > 1 && (
+          <div className="border-t border-line px-4 py-3">
+            <Pagination page={page} totalPages={totalPages} setPage={setPage} />
+          </div>
+        )}
+      </div>
     </>
   );
 }

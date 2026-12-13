@@ -1,19 +1,25 @@
+import Icon from "./Icon";
+
 export default function Toast({ toasts }) {
   if (!toasts.length) return null;
 
   return (
-    <div className="fixed top-4 right-4 z-50 flex flex-col gap-2">
+    <div
+      className="pointer-events-none fixed right-4 top-4 z-[60] flex w-[min(360px,calc(100vw-2rem))] flex-col gap-2"
+      role="status"
+      aria-live="polite"
+    >
       {toasts.map((t) => (
         <div
           key={t.id}
-          className={`animate-slide-in rounded-lg px-4 py-3 text-sm font-medium shadow-lg ${
+          className={`animate-slide-in flex items-start gap-2.5 rounded-control border px-3.5 py-3 text-sm font-medium shadow-float backdrop-blur-xl ${
             t.err
-              ? "bg-red-50 border border-red-200 text-red-700 dark:bg-red-950 dark:border-red-800 dark:text-red-400"
-              : "bg-emerald-50 border border-emerald-200 text-emerald-700 dark:bg-emerald-950 dark:border-emerald-800 dark:text-emerald-400"
+              ? "border-danger/25 bg-danger-soft/95 text-danger"
+              : "border-success/25 bg-success-soft/95 text-success"
           }`}
         >
-          {t.err ? "ERR: " : "OK: "}
-          {t.text}
+          <Icon name={t.err ? "alert" : "checkCircle"} size={17} className="mt-px" />
+          <span className="min-w-0 flex-1 break-words">{t.text}</span>
         </div>
       ))}
     </div>

@@ -1,38 +1,64 @@
-export function ConfirmModal({ state, close }) {
-  if (!state) return null;
+import { useEffect, useState } from "react";
+import Icon from "./Icon";
 
+function Shell({ children, onClose, tone = "accent" }) {
+  const tones = {
+    danger: "bg-danger-soft text-danger",
+    accent: "bg-accent-soft text-accent",
+  };
   return (
-    <div className="fixed inset-0 z-40 flex items-center justify-center bg-black/60 backdrop-blur-sm" onClick={close}>
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center overflow-y-auto bg-slate-950/60 p-4 backdrop-blur-sm overscroll-contain"
+      onClick={onClose}
+    >
       <div
-        className="mx-4 w-full max-w-sm rounded-xl border border-slate-200 bg-white p-6 shadow-2xl dark:border-slate-700 dark:bg-slate-800"
+        role="dialog"
+        aria-modal="true"
         onClick={(e) => e.stopPropagation()}
+        className="animate-fade-up w-full max-w-md rounded-card border border-line bg-surface p-6 shadow-float"
       >
-        <h3 className="text-base font-semibold text-slate-900 dark:text-slate-100">Confirm</h3>
-        <p className="mt-2 text-sm text-slate-500 dark:text-slate-400">{state.msg}</p>
-        <div className="mt-5 flex justify-end gap-2">
-          <button
-            onClick={() => { state.resolve(false); close(); }}
-            className="rounded-lg border border-slate-200 px-4 py-2 text-sm font-medium text-slate-600 transition-colors hover:bg-slate-50 dark:border-slate-600 dark:text-slate-400 dark:hover:bg-slate-700"
-          >
-            Cancel
-          </button>
-          <button
-            onClick={() => { state.resolve(true); close(); }}
-            className={`rounded-lg px-4 py-2 text-sm font-medium text-white transition-colors ${
-              state.danger
-                ? "bg-red-500 hover:bg-red-400"
-                : "bg-indigo-500 hover:bg-indigo-400"
-            }`}
-          >
-            Confirm
-          </button>
+        <div className={`mb-4 grid h-10 w-10 place-items-center rounded-xl ${tones[tone]}`}>
+          <Icon name={tone === "danger" ? "alert" : "info"} size={20} />
         </div>
+        {children}
       </div>
     </div>
   );
 }
 
-import { useState, useEffect } from "react";
+export function ConfirmModal({ state, close }) {
+  if (!state) return null;
+
+  return (
+    <Shell onClose={close} tone={state.danger ? "danger" : "accent"}>
+      <h3 className="text-base font-semibold text-ink">Confirm action</h3>
+      <p className="mt-2 text-sm leading-relaxed text-muted">{state.msg}</p>
+      <div className="mt-6 flex justify-end gap-2">
+        <button
+          type="button"
+          onClick={() => {
+            state.resolve(false);
+            close();
+          }}
+          className="btn-secondary"
+        >
+          Cancel
+        </button>
+        <button
+          type="button"
+          onClick={() => {
+            state.resolve(true);
+            close();
+          }}
+          className={state.danger ? "btn-primary bg-danger shadow-none hover:brightness-110" : "btn-primary"}
+        >
+          <Icon name="check" size={16} />
+          Confirm
+        </button>
+      </div>
+    </Shell>
+  );
+}
 
 export function PromptModal({ state, close }) {
   const [val, setVal] = useState(state?.def || "");
@@ -42,7 +68,11 @@ export function PromptModal({ state, close }) {
     if (state) {
       setVal(state.def);
       if (state.multiple && state.def) {
-        try { setChecks(JSON.parse(state.def)); } catch { setChecks([]); }
+        try {
+          setChecks(JSON.parse(state.def));
+        } catch {
+          setChecks([]);
+        }
       } else {
         setChecks([]);
       }
@@ -58,69 +88,78 @@ export function PromptModal({ state, close }) {
   const multiple = state.multiple;
 
   const toggleCheck = (opt) => {
-    setChecks(prev => prev.includes(opt) ? prev.filter(c => c !== opt) : [...prev, opt]);
+    setChecks((prev) => (prev.includes(opt) ? prev.filter((c) => c !== opt) : [...prev, opt]));
   };
 
   return (
-    <div className="fixed inset-0 z-40 flex items-center justify-center bg-black/60 backdrop-blur-sm" onClick={close}>
-      <div
-        className="mx-4 w-full max-w-sm rounded-xl border border-slate-200 bg-white p-6 shadow-2xl dark:border-slate-700 dark:bg-slate-800"
-        onClick={(e) => e.stopPropagation()}
-      >
-        <h3 className="text-base font-semibold text-slate-900 dark:text-slate-100">{state.msg}</h3>
-        <div className="mt-4">
-          <label className="mb-1.5 block text-xs font-medium text-slate-500 dark:text-slate-400">{label}</label>
-          {multiple && options ? (
-            <div className="space-y-2">
-              {options.map((o) => (
-                <label key={o} className="flex items-center gap-2 cursor-pointer rounded-lg border border-slate-200 px-3 py-2 text-sm transition-colors hover:bg-slate-50 dark:border-slate-600 dark:hover:bg-slate-700">
-                  <input
-                    type="checkbox"
-                    checked={checks.includes(o)}
-                    onChange={() => toggleCheck(o)}
-                    className="h-4 w-4 rounded border-slate-300 text-indigo-600 focus:ring-indigo-500"
-                  />
-                  {o}
-                </label>
-              ))}
-            </div>
-          ) : options ? (
-            <select
-              value={val}
-              onChange={(e) => setVal(e.target.value)}
-              autoFocus
-              className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm outline-none transition-colors focus:border-indigo-500 focus:ring-1 focus:ring-indigo-500 dark:border-slate-600 dark:bg-slate-700 dark:text-slate-200"
-            >
-              {options.map((o) => (
-                <option key={o} value={o}>{o}</option>
-              ))}
-            </select>
-          ) : (
-            <input
-              type={inputType}
-              value={val}
-              onChange={(e) => setVal(e.target.value)}
-              min={1}
-              autoFocus
-              className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm outline-none transition-colors focus:border-indigo-500 focus:ring-1 focus:ring-indigo-500 dark:border-slate-600 dark:bg-slate-700 dark:text-slate-200"
-            />
-          )}
-        </div>
-        <div className="mt-5 flex justify-end gap-2">
-          <button
-            onClick={() => { state.resolve(null); close(); }}
-            className="rounded-lg border border-slate-200 px-4 py-2 text-sm font-medium text-slate-600 transition-colors hover:bg-slate-50 dark:border-slate-600 dark:text-slate-400 dark:hover:bg-slate-700"
+    <Shell onClose={close}>
+      <h3 className="text-base font-semibold text-ink">{state.msg}</h3>
+      <div className="mt-4">
+        <label className="label mb-1.5 block">{label}</label>
+        {multiple && options ? (
+          <div className="scrollbar-slim max-h-64 space-y-2 overflow-y-auto overscroll-contain">
+            {options.map((o) => (
+              <label
+                key={o}
+                className="flex cursor-pointer items-center gap-2.5 rounded-control border border-line px-3 py-2.5 text-sm text-ink transition-colors hover:bg-raised"
+              >
+                <input
+                  type="checkbox"
+                  checked={checks.includes(o)}
+                  onChange={() => toggleCheck(o)}
+                  className="h-4 w-4 rounded border-line text-accent focus:ring-accent"
+                />
+                {o}
+              </label>
+            ))}
+          </div>
+        ) : options ? (
+          <select
+            value={val}
+            onChange={(e) => setVal(e.target.value)}
+            autoFocus
+            className="field"
           >
-            Cancel
-          </button>
-          <button
-            onClick={() => { state.resolve(multiple ? checks : val); close(); }}
-            className="rounded-lg bg-indigo-500 px-4 py-2 text-sm font-medium text-white transition-colors hover:bg-indigo-400"
-          >
-            {buttonLabel}
-          </button>
-        </div>
+            {options.map((o) => (
+              <option key={o} value={o}>
+                {o}
+              </option>
+            ))}
+          </select>
+        ) : (
+          <input
+            type={inputType}
+            value={val}
+            onChange={(e) => setVal(e.target.value)}
+            min={1}
+            autoFocus
+            className="field"
+          />
+        )}
       </div>
-    </div>
+      <div className="mt-6 flex justify-end gap-2">
+        <button
+          type="button"
+          onClick={() => {
+            state.resolve(null);
+            close();
+          }}
+          className="btn-secondary"
+        >
+          Cancel
+        </button>
+        <button
+          type="button"
+          onClick={() => {
+            state.resolve(multiple ? checks : val);
+            close();
+          }}
+          className="btn-primary"
+        >
+          <Icon name="check" size={16} />
+          {buttonLabel}
+        </button>
+      </div>
+    </Shell>
   );
 }

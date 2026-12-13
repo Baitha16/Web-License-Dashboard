@@ -2,13 +2,143 @@
 @tailwind components;
 @tailwind utilities;
 
+/* One neutral ramp, one accent ramp, and the three status ramps we actually render.
+   Components never reference a raw hex — only these semantic roles. */
+:root {
+  color-scheme: light;
+  --c-canvas: 246 248 251;
+  --c-surface: 255 255 255;
+  --c-raised: 248 250 252;
+  --c-line: 226 232 240;
+  --c-ink: 15 23 42;
+  --c-muted: 100 116 139;
+  --c-faint: 148 163 184;
+  --c-accent: 79 70 229;
+  --c-accent-soft: 238 242 255;
+  --c-accent-ink: 255 255 255;
+  --c-success: 5 150 105;
+  --c-success-soft: 236 253 245;
+  --c-warning: 217 119 6;
+  --c-warning-soft: 255 251 235;
+  --c-danger: 220 38 38;
+  --c-danger-soft: 254 242 242;
+}
+
+.dark {
+  color-scheme: dark;
+  --c-canvas: 9 14 24;
+  --c-surface: 18 25 38;
+  --c-raised: 30 41 59;
+  --c-line: 48 60 82;
+  --c-ink: 241 245 249;
+  --c-muted: 156 173 196;
+  --c-faint: 111 128 152;
+  --c-accent: 129 140 248;
+  --c-accent-soft: 32 30 74;
+  --c-accent-ink: 17 24 39;
+  --c-success: 52 211 153;
+  --c-success-soft: 6 46 34;
+  --c-warning: 251 191 36;
+  --c-warning-soft: 66 43 8;
+  --c-danger: 248 113 113;
+  --c-danger-soft: 69 22 26;
+}
+
 @layer base {
-  body {
-    font-family: "Inter", system-ui, -apple-system, sans-serif;
+  html {
+    -webkit-text-size-adjust: 100%;
   }
 
-  .dark body,
-  body.dark {
-    @apply bg-slate-900 text-slate-100;
+  body {
+    @apply bg-canvas text-ink antialiased;
+    font-family: "Inter", system-ui, -apple-system, sans-serif;
+    font-size: 14px;
+    font-variant-numeric: tabular-nums;
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  * {
+    @apply border-line;
+  }
+
+  :focus-visible {
+    @apply outline-none ring-2 ring-accent/60 ring-offset-2 ring-offset-canvas;
+  }
+
+  ::selection {
+    background: rgb(var(--c-accent) / 0.18);
+  }
+
+  input,
+  select,
+  button,
+  textarea {
+    font: inherit;
+  }
+
+  /* Inputs stay 16px on iOS to avoid Safari's auto-zoom. */
+  @media (max-width: 639px) {
+    input:not([type="checkbox"]):not([type="color"]),
+    select {
+      font-size: 16px;
+    }
+  }
+}
+
+@layer components {
+  .field {
+    @apply w-full rounded-control border border-line bg-surface px-3 py-2 text-sm text-ink outline-none transition-colors placeholder:text-faint focus:border-accent focus:ring-2 focus:ring-accent/20;
+  }
+
+  .field-sm {
+    @apply rounded-lg border border-line bg-surface px-2 py-1.5 text-xs text-ink outline-none transition-colors placeholder:text-faint focus:border-accent focus:ring-2 focus:ring-accent/20;
+  }
+
+  .btn-primary {
+    @apply inline-flex items-center justify-center gap-2 rounded-control bg-accent px-3.5 py-2 text-sm font-medium text-accent-ink shadow-accent transition-[transform,filter] hover:brightness-110 active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-50 disabled:shadow-none;
+  }
+
+  .btn-secondary {
+    @apply inline-flex items-center justify-center gap-2 rounded-control border border-line bg-surface px-3.5 py-2 text-sm font-medium text-ink transition-colors hover:bg-raised disabled:cursor-not-allowed disabled:opacity-50;
+  }
+
+  .btn-ghost {
+    @apply inline-flex items-center justify-center gap-2 rounded-control px-3 py-2 text-sm font-medium text-muted transition-colors hover:bg-raised hover:text-ink disabled:cursor-not-allowed disabled:opacity-50;
+  }
+
+  .panel {
+    @apply rounded-card border border-line bg-surface shadow-panel;
+  }
+
+  .label {
+    @apply text-xs font-medium text-muted;
+  }
+}
+
+@layer utilities {
+  .scrollbar-slim {
+    scrollbar-width: thin;
+    scrollbar-color: rgb(var(--c-line)) transparent;
+  }
+
+  .scrollbar-slim::-webkit-scrollbar {
+    width: 6px;
+    height: 6px;
+  }
+
+  .scrollbar-slim::-webkit-scrollbar-thumb {
+    background: rgb(var(--c-line));
+    border-radius: 9999px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
   }
 }
