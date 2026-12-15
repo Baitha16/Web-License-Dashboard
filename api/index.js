@@ -4,6 +4,7 @@ import express from "express";
 import cors from "cors";
 import rateLimit from "express-rate-limit";
 import cron from "node-cron";
+import crypto from "node:crypto";
 import { getSupabase } from "../src/db/supabase.js";
 import {
   isValidLicenseCode,
@@ -15,16 +16,42 @@ const app = express();
 app.set("trust proxy", 1);
 app.disable("x-powered-by");
 
-app.use(cors());
+// CORS: default same-origin (tanpa header CORS). Isi env CORS_ORIGINS
+// (dipisah koma) kalau ada frontend lain yang perlu akses lintas origin.
+// Request tanpa Origin (AHK, curl) tetap jalan.
+const corsOrigins = (process.env.CORS_ORIGINS || "")
+  .split(",")
+  .map((v) => v.trim())
+  .filter(Boolean);
+app.use(
+  cors({
+    origin: (origin, cb) => cb(null, !origin || corsOrigins.includes(origin)),
+  })
+);
+
+// Header keamanan dasar tanpa dependency tambahan.
+app.use((req, res, next) => {
+  res.setHeader("X-Content-Type-Options", "nosniff");
+  res.setHeader("X-Frame-Options", "DENY");
+  res.setHeader("Referrer-Policy", "no-referrer");
+  // Respons API berisi data lisensi/admin: jangan pernah di-cache.
+  res.setHeader("Cache-Control", "no-store");
+  next();
+});
+
 app.use(express.json({ limit: "2mb" }));
 
 /* ---------- helpers ---------- */
 
 function randomGroup() {
   const chars = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789";
-  return Array.from({ length: 4 }, () =>
-    chars[Math.floor(Math.random() * chars.length)]
-  ).join("");
+  // crypto.randomInt: kode lisensi tidak boleh bisa diprediksi.
+  return Array.from({ length: 4 }, () => chars[crypto.randomInt(chars.length)]).join("");
+}
+
+function cleanText(v, max) {
+  if (v == null) return v;
+  return String(v).trim().slice(0, max);
 }
 
 function ok(res, data, status = 200) {
@@ -167,9 +194,18 @@ function formatProgramTypes(arr) {
 
 /* ---------- auth middleware ---------- */
 
+function safeEqual(a, b) {
+  const ab = Buffer.from(String(a));
+  const bb = Buffer.from(String(b));
+  if (ab.length !== bb.length) return false;
+  return crypto.timingSafeEqual(ab, bb);
+}
+
 function adminAuth(req, res, next) {
   const key = req.headers["x-api-key"];
-  if (!key || key !== process.env.ADMIN_KEY) {
+  const expected = process.env.ADMIN_KEY;
+  // Constant-time supaya kunci tidak bisa ditebak lewat timing.
+  if (!key || !expected || !safeEqual(key, expected)) {
     return fail(res, "Unauthorized", 401);
   }
   next();
@@ -183,6 +219,18 @@ const adminLimiter = rateLimit({
   message: { success: false, error: "Too many requests" },
 });
 
+const verifyLimiter = rateLimit({
+  windowMs: 60 * 1000,
+  max: 30,
+  message: { success: false, error: "Too many requests" },
+});
+
+const progressLimiter = rateLimit({
+  windowMs: 60 * 1000,
+  max: 60,
+  message: { success: false, error: "Too many requests" },
+});
+
 const trialLimiter = rateLimit({
   windowMs: 60 * 60 * 1000,
   max: 20,
@@ -191,7 +239,7 @@ const trialLimiter = rateLimit({
 
 /* ---------- PUBLIC: verify-license (UPDATED DENGAN HWID) ---------- */
 
-app.post("/api/verify-license", async (req, res) => {
+app.post("/api/verify-license", verifyLimiter, async (req, res) => {
   try {
     const { license_code, hwid, program_type } = req.body;
 
@@ -201,6 +249,12 @@ app.post("/api/verify-license", async (req, res) => {
 
     if (!hwid) {
       return fail(res, "HWID is required for verification");
+    }
+    if (typeof hwid !== "string" || hwid.length > 256) {
+      return fail(res, "Invalid HWID");
+    }
+    if (program_type != null && (typeof program_type !== "string" || program_type.length > 64)) {
+      return fail(res, "Invalid program type");
     }
 
     // Mengambil data lisensi termasuk kolom hwid & hwid_slots
@@ -216,19 +270,13 @@ app.post("/api/verify-license", async (req, res) => {
       return fail(res, `License is ${data.status}`, 403);
     }
 
-    // PROGRAM TYPE BINDING — support multiple program types
+    // PROGRAM TYPE BINDING
+    // Hanya program yang sudah terdaftar yang boleh dipakai. Dulu program
+    // baru otomatis ditambahkan -> siapa pun bisa memperluas binding.
     if (data.program_type) {
       const pts = parseProgramTypes(data.program_type);
       if (pts.length > 0 && (!program_type || !pts.includes(program_type))) {
-        if (program_type && !pts.includes(program_type)) {
-          pts.push(program_type);
-          await getSupabase()
-            .from("licenses")
-            .update({ program_type: formatProgramTypes(pts) })
-            .eq("license_code", license_code);
-        } else {
-          return fail(res, "License is bound to a different program", 403);
-        }
+        return fail(res, "License is bound to a different program", 403);
       }
     }
 
@@ -282,16 +330,26 @@ app.post("/api/verify-license", async (req, res) => {
       hwid_slots: data.hwid_slots || 1
     });
   } catch (err) {
-    return fail(res, err.message || "Internal error", 500);
+    console.error("[api]", err);
+    return fail(res, "Internal error", 500);
   }
 });
 
 /* ---------- PUBLIC: progress (sync) ---------- */
 
-app.get("/api/progress", async (req, res) => {
+app.get("/api/progress", progressLimiter, async (req, res) => {
   try {
     const { license_code } = req.query;
     if (!license_code) return fail(res, "license_code is required");
+    if (!isValidLicenseCode(license_code)) return fail(res, "Invalid license code format");
+
+    const { data: lic, error: licErr } = await getSupabase()
+      .from("licenses")
+      .select("license_code, status")
+      .eq("license_code", license_code)
+      .maybeSingle();
+    if (licErr) throw licErr;
+    if (!lic || lic.status !== "active") return fail(res, "License not active", 403);
 
     const { data, error } = await getSupabase()
       .from("user_progress")
@@ -308,14 +366,30 @@ app.get("/api/progress", async (req, res) => {
       completed_levels: data?.completed_levels || {}
     });
   } catch (err) {
-    return fail(res, err.message || "Internal error", 500);
+    console.error("[api]", err);
+    return fail(res, "Internal error", 500);
   }
 });
 
-app.post("/api/progress", async (req, res) => {
+app.post("/api/progress", progressLimiter, async (req, res) => {
   try {
     const { license_code, progress, marked_words, bunpou_understand, completed_levels } = req.body;
     if (!license_code) return fail(res, "license_code is required");
+    if (!isValidLicenseCode(license_code)) return fail(res, "Invalid license code format");
+
+    const { data: lic, error: licErr } = await getSupabase()
+      .from("licenses")
+      .select("license_code, status")
+      .eq("license_code", license_code)
+      .maybeSingle();
+    if (licErr) throw licErr;
+    if (!lic || lic.status !== "active") return fail(res, "License not active", 403);
+
+    for (const [k, v] of Object.entries({ progress, marked_words, bunpou_understand, completed_levels })) {
+      if (v !== undefined && (typeof v !== "object" || v === null)) {
+        return fail(res, `${k} must be an object`);
+      }
+    }
 
     const upsertData = { license_code, updated_at: new Date().toISOString() };
     if (progress !== undefined) upsertData.progress = progress;
@@ -344,7 +418,8 @@ app.post("/api/progress", async (req, res) => {
 
     return ok(res, { message: "Progress saved" });
   } catch (err) {
-    return fail(res, err.message || "Internal error", 500);
+    console.error("[api]", err);
+    return fail(res, "Internal error", 500);
   }
 });
 
@@ -384,7 +459,8 @@ app.get("/api/leaderboard", async (req, res) => {
 
     return ok(res, { leaderboard: merged });
   } catch (err) {
-    return fail(res, err.message || "Internal error", 500);
+    console.error("[api]", err);
+    return fail(res, "Internal error", 500);
   }
 });
 
@@ -419,7 +495,7 @@ app.post("/api/generate-trial", trialLimiter, async (req, res) => {
       hwid: null // Trial awal belum terikat HWID
     };
     const { owner: trialOwner, program_type: trialProgram } = req.body;
-    if (trialOwner != null) trialData.owner = trialOwner;
+    if (trialOwner != null) trialData.owner = cleanText(trialOwner, 120);
     if (trialProgram != null) trialData.program_type = formatProgramTypes([trialProgram]);
     const { error } = await getSupabase().from("licenses").insert(trialData);
 
@@ -427,7 +503,8 @@ app.post("/api/generate-trial", trialLimiter, async (req, res) => {
 
     return ok(res, { license_code, expires_at });
   } catch (err) {
-    return fail(res, err.message || "Internal error", 500);
+    console.error("[api]", err);
+    return fail(res, "Internal error", 500);
   }
 });
 
@@ -443,7 +520,8 @@ app.get("/api/licenses", adminAuth, adminLimiter, async (req, res) => {
     if (error) throw error;
     return ok(res, { data });
   } catch (err) {
-    return fail(res, err.message || "Internal error", 500);
+    console.error("[api]", err);
+    return fail(res, "Internal error", 500);
   }
 });
 
@@ -493,7 +571,7 @@ app.post("/api/generate-code", adminAuth, adminLimiter, async (req, res) => {
             : existing.expires_at;
 
         const updateData = { membership_type, expires_at: finalExpiry };
-        if (owner != null) updateData.owner = owner;
+        if (owner != null) updateData.owner = cleanText(owner, 120);
         if (program_type != null) updateData.program_type = formatProgramTypes([program_type]);
         if (hwid_slots != null) updateData.hwid_slots = Math.max(1, Math.min(50, parseInt(hwid_slots) || 1));
         await getSupabase()
@@ -512,7 +590,7 @@ app.post("/api/generate-code", adminAuth, adminLimiter, async (req, res) => {
         status: "active",
         hwid: null,
       };
-      if (owner != null) insertData.owner = owner;
+      if (owner != null) insertData.owner = cleanText(owner, 120);
       if (program_type != null) insertData.program_type = formatProgramTypes([program_type]);
       if (hwid_slots != null) insertData.hwid_slots = Math.max(1, Math.min(50, parseInt(hwid_slots) || 1));
       const { error } = await getSupabase().from("licenses").insert(insertData);
@@ -549,7 +627,7 @@ app.post("/api/generate-code", adminAuth, adminLimiter, async (req, res) => {
       status: "active",
       hwid: null,
     };
-    if (owner != null) insertData.owner = owner;
+    if (owner != null) insertData.owner = cleanText(owner, 120);
     if (program_type != null) insertData.program_type = formatProgramTypes([program_type]);
     if (hwid_slots != null) insertData.hwid_slots = Math.max(1, Math.min(50, parseInt(hwid_slots) || 1));
     const { error } = await getSupabase().from("licenses").insert(insertData);
@@ -558,7 +636,8 @@ app.post("/api/generate-code", adminAuth, adminLimiter, async (req, res) => {
     const slots3 = insertData.hwid_slots || 1;
     return ok(res, { license_code, expires_at, hwid_slots: slots3 });
   } catch (err) {
-    return fail(res, err.message || "Internal error", 500);
+    console.error("[api]", err);
+    return fail(res, "Internal error", 500);
   }
 });
 
@@ -597,7 +676,7 @@ app.post("/api/extend-license", adminAuth, adminLimiter, async (req, res) => {
       last_used_at: now.toISOString(),
       status: "active",
     };
-    if (extOwner != null) extData.owner = extOwner;
+    if (extOwner != null) extData.owner = cleanText(extOwner, 120);
     if (req.body.program_type !== undefined) extData.program_type = formatProgramTypes([req.body.program_type]);
     const { error: updateError } = await getSupabase()
       .from("licenses")
@@ -608,7 +687,8 @@ app.post("/api/extend-license", adminAuth, adminLimiter, async (req, res) => {
 
     return ok(res, { license_code, expires_at: newExpiry });
   } catch (err) {
-    return fail(res, err.message || "Internal error", 500);
+    console.error("[api]", err);
+    return fail(res, "Internal error", 500);
   }
 });
 
@@ -647,7 +727,8 @@ app.post("/api/suspend-license", adminAuth, adminLimiter, async (req, res) => {
       message: `License ${newStatus === "active" ? "unsuspended" : "suspended"}`,
     });
   } catch (err) {
-    return fail(res, err.message || "Internal error", 500);
+    console.error("[api]", err);
+    return fail(res, "Internal error", 500);
   }
 });
 
@@ -670,7 +751,8 @@ app.post("/api/reset-hwid", adminAuth, adminLimiter, async (req, res) => {
 
     return ok(res, { message: "HWID reset successfully" });
   } catch (err) {
-    return fail(res, err.message || "Internal error", 500);
+    console.error("[api]", err);
+    return fail(res, "Internal error", 500);
   }
 });
 
@@ -694,7 +776,7 @@ app.post("/api/update-license", adminAuth, adminLimiter, async (req, res) => {
     if (!existing) return fail(res, "License code not found", 404);
 
     const updateData = {};
-    if (owner !== undefined) updateData.owner = owner;
+    if (owner !== undefined) updateData.owner = cleanText(owner, 120);
     if (hwid_slots !== undefined) {
       updateData.hwid_slots = Math.max(1, Math.min(50, parseInt(hwid_slots, 10) || 1));
     }
@@ -727,7 +809,8 @@ app.post("/api/update-license", adminAuth, adminLimiter, async (req, res) => {
 
     return ok(res, { message: "License updated" });
   } catch (err) {
-    return fail(res, err.message || "Internal error", 500);
+    console.error("[api]", err);
+    return fail(res, "Internal error", 500);
   }
 });
 
@@ -759,7 +842,8 @@ app.delete("/api/licenses", adminAuth, adminLimiter, async (req, res) => {
 
     return ok(res, { message: "License deleted" });
   } catch (err) {
-    return fail(res, err.message || "Internal error", 500);
+    console.error("[api]", err);
+    return fail(res, "Internal error", 500);
   }
 });
 
@@ -802,7 +886,8 @@ app.get("/api/programs", adminAuth, adminLimiter, async (req, res) => {
     if (error) throw error;
     return ok(res, { programs: data || [] });
   } catch (err) {
-    return fail(res, err.message || "Internal error", 500);
+    console.error("[api]", err);
+    return fail(res, "Internal error", 500);
   }
 });
 
@@ -823,7 +908,8 @@ app.post("/api/programs", adminAuth, adminLimiter, async (req, res) => {
     }
     return ok(res, { program: data }, 201);
   } catch (err) {
-    return fail(res, err.message || "Internal error", 500);
+    console.error("[api]", err);
+    return fail(res, "Internal error", 500);
   }
 });
 
@@ -850,7 +936,8 @@ app.put("/api/programs/:id", adminAuth, adminLimiter, async (req, res) => {
     if (!data) return fail(res, "Program type not found", 404);
     return ok(res, { program: data });
   } catch (err) {
-    return fail(res, err.message || "Internal error", 500);
+    console.error("[api]", err);
+    return fail(res, "Internal error", 500);
   }
 });
 
@@ -883,7 +970,8 @@ app.delete("/api/programs/:id", adminAuth, adminLimiter, async (req, res) => {
     if (error) throw error;
     return ok(res, { message: "Program type deleted" });
   } catch (err) {
-    return fail(res, err.message || "Internal error", 500);
+    console.error("[api]", err);
+    return fail(res, "Internal error", 500);
   }
 });
 
@@ -908,7 +996,8 @@ app.get("/api/admin/settings", adminAuth, adminLimiter, async (req, res) => {
 
     return ok(res, { settings, programs: progRes.data || [] });
   } catch (err) {
-    return fail(res, err.message || "Internal error", 500);
+    console.error("[api]", err);
+    return fail(res, "Internal error", 500);
   }
 });
 
@@ -928,7 +1017,8 @@ app.post("/api/admin/update-settings", adminAuth, adminLimiter, async (req, res)
 
     return ok(res, { message: "App settings updated successfully" });
   } catch (err) {
-    return fail(res, err.message || "Internal error", 500);
+    console.error("[api]", err);
+    return fail(res, "Internal error", 500);
   }
 });
 
@@ -947,7 +1037,8 @@ app.post("/api/auto-cleanup", adminAuth, adminLimiter, async (req, res) => {
       message: `Deleted ${result.deletedCount} expired license(s) & generated trial: ${result.generatedCode} (${result.intervalDays}-day interval)`,
     });
   } catch (err) {
-    return fail(res, err.message || "Internal error", 500);
+    console.error("[api]", err);
+    return fail(res, "Internal error", 500);
   }
 });
 
@@ -973,7 +1064,8 @@ app.get("/api/auto-cleanup/status", adminAuth, adminLimiter, async (req, res) =>
       remaining_ms: remainingMs,
     });
   } catch (err) {
-    return fail(res, err.message || "Internal error", 500);
+    console.error("[api]", err);
+    return fail(res, "Internal error", 500);
   }
 });
 
@@ -1001,7 +1093,8 @@ app.post("/api/auto-cleanup/settings", adminAuth, adminLimiter, async (req, res)
       message: `Auto-cleanup interval set to ${days} day(s)`,
     });
   } catch (err) {
-    return fail(res, err.message || "Internal error", 500);
+    console.error("[api]", err);
+    return fail(res, "Internal error", 500);
   }
 });
 

@@ -2,6 +2,7 @@ import { serve } from "https://deno.land/std@0.224.0/http/server.ts";
 import { corsHeaders, handleCors } from "../_shared/cors.ts";
 import { supabase } from "../_shared/supabase.ts";
 import { isValidLicenseCode } from "../_shared/validation.ts";
+import { clientIp, isRateLimited } from "../_shared/ratelimit.ts";
 
 function parseProgramTypes(pt: string | null): string[] {
   if (!pt) return [];
@@ -43,6 +44,14 @@ serve(async (req) => {
   const cors = handleCors(req);
   if (cors) return cors;
 
+  // Endpoint publik (dipanggil client): batasi brute force kode lisensi.
+  if (isRateLimited(`verify:${clientIp(req)}`, 60, 60 * 1000)) {
+    return new Response(
+      JSON.stringify({ success: false, error: "Too many requests" }),
+      { headers: { ...corsHeaders, "Content-Type": "application/json" }, status: 429 },
+    );
+  }
+
   try {
     const { license_code, hwid, program_type } = await req.json();
 
@@ -53,9 +62,16 @@ serve(async (req) => {
       );
     }
 
-    if (!hwid) {
+    if (!hwid || typeof hwid !== "string" || hwid.length > 256) {
       return new Response(
         JSON.stringify({ success: false, error: "HWID is required for verification" }),
+        { headers: { ...corsHeaders, "Content-Type": "application/json" }, status: 400 },
+      );
+    }
+
+    if (program_type != null && (typeof program_type !== "string" || program_type.length > 64)) {
+      return new Response(
+        JSON.stringify({ success: false, error: "Invalid program type" }),
         { headers: { ...corsHeaders, "Content-Type": "application/json" }, status: 400 },
       );
     }
@@ -82,24 +98,18 @@ serve(async (req) => {
       );
     }
 
-    // PROGRAM TYPE BINDING — support multiple program types
-    // Konsisten dengan Express API: program baru ditambahkan ke daftar (auto-add),
-    // hanya ditolak jika program_type tidak dikirim sama sekali
+    // PROGRAM TYPE BINDING
+    // Hanya program yang sudah terdaftar di lisensi yang boleh dipakai.
+    // CATATAN KEAMANAN: dulu program_type baru otomatis DITAMBAHKAN ke
+    // lisensi, sehingga siapa pun bisa memperluas binding dengan mengirim
+    // program_type apa saja. Itu dihapus - sekarang selalu ditolak.
     if (data.program_type) {
       const pts = parseProgramTypes(data.program_type);
       if (pts.length > 0 && (!program_type || !pts.includes(program_type))) {
-        if (program_type && !pts.includes(program_type)) {
-          pts.push(program_type);
-          await supabase
-            .from("licenses")
-            .update({ program_type: JSON.stringify(pts) })
-            .eq("license_code", license_code);
-        } else {
-          return new Response(
-            JSON.stringify({ success: false, error: "License is bound to a different program" }),
-            { headers: { ...corsHeaders, "Content-Type": "application/json" }, status: 403 },
-          );
-        }
+        return new Response(
+          JSON.stringify({ success: false, error: "License is bound to a different program" }),
+          { headers: { ...corsHeaders, "Content-Type": "application/json" }, status: 403 },
+        );
       }
     }
 
@@ -163,8 +173,9 @@ serve(async (req) => {
       { headers: { ...corsHeaders, "Content-Type": "application/json" } },
     );
   } catch (err) {
+    console.error("[verify-license]", err);
     return new Response(
-      JSON.stringify({ success: false, error: err instanceof Error ? err.message : "Internal error" }),
+      JSON.stringify({ success: false, error: "Internal error" }),
       { headers: { ...corsHeaders, "Content-Type": "application/json" }, status: 500 },
     );
   }

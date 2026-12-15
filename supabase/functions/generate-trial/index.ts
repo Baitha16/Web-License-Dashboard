@@ -1,16 +1,24 @@
 import { serve } from "https://deno.land/std@0.224.0/http/server.ts";
 import { corsHeaders, handleCors } from "../_shared/cors.ts";
 import { supabase } from "../_shared/supabase.ts";
+import { randomGroup } from "../_shared/random.ts";
+import { clientIp, isRateLimited } from "../_shared/ratelimit.ts";
 
 function generateCode(): string {
-  const chars = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789";
-  const rand = () => Array.from({ length: 4 }, () => chars[Math.floor(Math.random() * chars.length)]).join("");
-  return `TRIAL-${rand()}-${rand()}-${rand()}`;
+  return `TRIAL-${randomGroup()}-${randomGroup()}-${randomGroup()}`;
 }
 
 serve(async (req) => {
   const cors = handleCors(req);
   if (cors) return cors;
+
+  // Endpoint publik: batasi pembuatan trial per IP (best effort).
+  if (isRateLimited(`trial:${clientIp(req)}`, 10, 60 * 60 * 1000)) {
+    return new Response(
+      JSON.stringify({ success: false, error: "Too many trial requests" }),
+      { headers: { ...corsHeaders, "Content-Type": "application/json" }, status: 429 },
+    );
+  }
 
   try {
     let license_code: string;

@@ -1,11 +1,15 @@
 import { serve } from "https://deno.land/std@0.224.0/http/server.ts";
 import { corsHeaders, handleCors } from "../_shared/cors.ts";
+import { requireAdmin } from "../_shared/auth.ts";
 import { supabase } from "../_shared/supabase.ts";
 import { isValidLicenseCode, isValidDuration } from "../_shared/validation.ts";
 
 serve(async (req) => {
   const cors = handleCors(req);
   if (cors) return cors;
+
+  const unauthorized = requireAdmin(req);
+  if (unauthorized) return unauthorized;
 
   try {
     const { license_code, duration_days } = await req.json();

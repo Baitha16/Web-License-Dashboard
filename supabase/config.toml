@@ -1,3 +1,7 @@
+# verify_jwt = false karena autentikasi dilakukan di dalam function:
+# - verify-license / generate-trial: publik
+# - fungsi admin lainnya: wajib header x-api-key = ADMIN_KEY (_shared/auth.ts)
+
 [functions.generate-code]
 verify_jwt = false
 
@@ -27,5 +31,7 @@ verify_jwt = false
 
 [functions.auto-cleanup]
 verify_jwt = false
-# Run every 5 minutes to ensure cleanup runs soon after countdown expires
-cron = "*/5 * * * *"
+# CATATAN KEAMANAN (folder 31): auto-cleanup sekarang wajib header
+# x-api-key = ADMIN_KEY. Cron bawaan Supabase tidak mengirim header itu,
+# jadi cron DIHAPUS. Jadwalkan lewat pg_cron + pg_net (dengan header),
+# atau panggil POST /api/auto-cleanup di Express (sudah adminAuth).

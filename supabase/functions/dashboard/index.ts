@@ -1,14 +1,27 @@
 import { serve } from "https://deno.land/std@0.224.0/http/server.ts";
 import { corsHeaders } from "../_shared/cors.ts";
-import { supabase } from "../_shared/supabase.ts";
 
-const BASE = "https://mrynitasirdzzfsmcaqh.supabase.co/functions/v1";
+// Dashboard HTML lama membaca DB langsung tanpa auth dan menyisipkan data ke
+// HTML (rawan stored XSS). Sekarang halaman hanya shell: semua data diambil
+// lewat fungsi admin yang butuh x-api-key, dan dirender via textContent.
+const BASE = `${Deno.env.get("SUPABASE_URL") ?? ""}/functions/v1`;
 
-const HTML = (rows: string) => `<!DOCTYPE html>
+const HTML = `<!DOCTYPE html>
 <html>
-<head><title>License Dashboard</title></head>
+<head><title>License Dashboard</title>
+<style>
+body{font-family:system-ui,sans-serif;margin:20px}
+table{border-collapse:collapse;width:100%}
+td,th{border:1px solid #ccc;padding:6px;font-size:13px}
+code{font-size:12px}
+#msg{margin:8px 0;font-weight:bold}
+</style></head>
 <body>
 <h2>License Dashboard</h2>
+<div>
+  Admin key: <input id="key" type="password" style="width:260px">
+  <button onclick="refetch()">Muat</button>
+</div>
 <div id="msg"></div>
 <hr>
 <form onsubmit="event.preventDefault();generate()">
@@ -16,60 +29,87 @@ const HTML = (rows: string) => `<!DOCTYPE html>
   Days: <input id="genDays" type="number" value="30" style="width:60px">
   Phone: <input id="genPhone" style="width:140px">
   <button type="submit">Generate</button>
-  <button type="button" onclick="generateTrial()">Trial 1h</button>
+  <button type="button" onclick="generateTrial()">Trial</button>
 </form>
 <hr>
-<table border="1" cellpadding="6" cellspacing="0" style="border-collapse:collapse;width:100%">
-<tr><th>Code</th><th>Type</th><th>Program</th><th>Owner</th><th>Expires</th><th>Last Used</th><th>Status</th><th>Action</th></tr>
-${rows}
+<table>
+<thead><tr><th>Code</th><th>Type</th><th>Program</th><th>Owner</th><th>Expires</th><th>Last Used</th><th>Status</th><th>Action</th></tr></thead>
+<tbody id="rows"></tbody>
 </table>
 <script>
-const B="${BASE}";
-function show(t,e){const m=document.getElementById("msg");m.innerHTML="<b>"+(e?"Error: ":"OK: ")+t+"</b>";setTimeout(()=>location.reload(),1500)}
-function generate(){const t=genType.value,d=genDays.value,p=genPhone.value.trim();const b={membership_type:t};if(t!="lifetime")b.duration_days=+d;if(p)b.phone=p;fetch(B+"/generate-code",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(b)}).then(r=>r.json()).then(d=>show(d.license_code||d.error,!d.success))}
-function generateTrial(){fetch(B+"/generate-trial",{method:"POST",headers:{"Content-Type":"application/json"},body:"{}"}).then(r=>r.json()).then(d=>show(d.license_code||d.error,!d.success))}
-function extendLicense(c){const d=prompt("Days:",30);if(d)fetch(B+"/extend-license",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({license_code:c,duration_days:+d})}).then(r=>r.json()).then(r=>show(r.success?"Extended":r.error,!r.success))}
-function suspendLicense(c){if(confirm("Suspend?"))fetch(B+"/suspend-license",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({license_code:c})}).then(r=>r.json()).then(r=>show(r.success?"Suspended":r.error,!r.success))}
-function deleteLicense(c){if(confirm("Delete?"))fetch(B+"/delete-license",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({license_code:c})}).then(r=>r.json()).then(r=>show(r.success?"Deleted":r.error,!r.success))}
-function updateProgram(c){const p=prompt("Program type:");if(p!==null)fetch(B+"/update-license",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({license_code:c,program_type:p})}).then(r=>r.json()).then(r=>show(r.success?"Program Updated":r.error,!r.success))}
-function updateOwner(c){const o=prompt("Owner:");if(o!==null)fetch(B+"/update-license",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({license_code:c,owner:o})}).then(r=>r.json()).then(r=>show(r.success?"Owner Updated":r.error,!r.success))}
+const B = ${JSON.stringify(BASE)};
+function key() { return document.getElementById("key").value.trim(); }
+function show(t, e) {
+  const m = document.getElementById("msg");
+  m.textContent = (e ? "Error: " : "OK: ") + t;
+  m.style.color = e ? "#b00" : "#070";
+}
+async function call(fn, body) {
+  const r = await fetch(B + "/" + fn, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", "x-api-key": key() },
+    body: JSON.stringify(body || {}),
+  });
+  const d = await r.json();
+  show(d.license_code || d.message || d.error || "selesai", !d.success);
+  refetch();
+  return d;
+}
+function generate() {
+  const b = { membership_type: genType.value };
+  if (genType.value != "lifetime") b.duration_days = +genDays.value;
+  if (genPhone.value.trim()) b.phone = genPhone.value.trim();
+  call("generate-code", b);
+}
+function generateTrial() { call("generate-trial", {}); }
+function extendLicense(c) { const d = prompt("Days:", 30); if (d) call("extend-license", { license_code: c, duration_days: +d }); }
+function suspendLicense(c) { if (confirm("Suspend?")) call("suspend-license", { license_code: c }); }
+function deleteLicense(c) { if (confirm("Delete?")) call("delete-license", { license_code: c }); }
+function updateProgram(c) { const p = prompt("Program type:"); if (p !== null) call("update-license", { license_code: c, program_type: p }); }
+function updateOwner(c) { const o = prompt("Owner:"); if (o !== null) call("update-license", { license_code: c, owner: o }); }
+function td(row, text) { const c = document.createElement("td"); c.textContent = text; row.appendChild(c); return c; }
+function btn(cell, label, fn) { const b = document.createElement("button"); b.textContent = label; b.onclick = fn; cell.appendChild(b); }
+async function refetch() {
+  const r = await fetch(B + "/list-licenses", { headers: { "x-api-key": key() } });
+  const d = await r.json();
+  const rows = document.getElementById("rows");
+  rows.textContent = "";
+  if (!d.success) { show(d.error || "gagal memuat", true); return; }
+  for (const l of d.data || []) {
+    const tr = document.createElement("tr");
+    td(tr, l.license_code);
+    td(tr, l.membership_type);
+    td(tr, l.program_type || "-");
+    td(tr, l.owner || "-");
+    td(tr, l.membership_type === "lifetime" ? "Lifetime" : new Date(l.expires_at).toLocaleString());
+    td(tr, l.last_used_at ? new Date(l.last_used_at).toLocaleString() : "-");
+    td(tr, l.status);
+    const act = document.createElement("td");
+    btn(act, "Extend", () => extendLicense(l.license_code));
+    btn(act, "Program", () => updateProgram(l.license_code));
+    btn(act, "Owner", () => updateOwner(l.license_code));
+    btn(act, "Suspend", () => suspendLicense(l.license_code));
+    btn(act, "Delete", () => deleteLicense(l.license_code));
+    tr.appendChild(act);
+    rows.appendChild(tr);
+  }
+}
 </script>
 </body>
 </html>`;
 
-serve(async (req) => {
-  const { data, error } = await supabase
-    .from("licenses")
-    .select("*")
-    .order("created_at", { ascending: false });
-
-  if (error) {
-    return new Response("DB error", { status: 500, headers: corsHeaders });
+serve((req) => {
+  if (req.method === "OPTIONS") {
+    return new Response("ok", { headers: corsHeaders });
   }
-
-  const rows = data?.map((l) => {
-    const code = l.license_code;
-    const expires = l.membership_type === "lifetime" ? "Lifetime" : new Date(l.expires_at).toLocaleString();
-    const lastUsed = l.last_used_at ? new Date(l.last_used_at).toLocaleString() : "-";
-    return `<tr>
-      <td><code>${code}</code></td>
-      <td>${l.membership_type}</td>
-      <td>${l.program_type || "-"}</td>
-      <td>${l.owner || "-"}</td>
-      <td>${expires}</td>
-      <td>${lastUsed}</td>
-      <td>${l.status}</td>
-      <td>
-        <button onclick="extendLicense('${code}')">Extend</button>
-        <button onclick="updateProgram('${code}')">Program</button>
-        <button onclick="updateOwner('${code}')">Owner</button>
-        <button onclick="suspendLicense('${code}')">Suspend</button>
-        <button onclick="deleteLicense('${code}')">Delete</button>
-      </td>
-    </tr>`;
-  }).join("") || "";
-
-  return new Response(HTML(rows), {
-    headers: { ...corsHeaders, "Content-Type": "text/html; charset=utf-8" },
+  return new Response(HTML, {
+    headers: {
+      ...corsHeaders,
+      "Content-Type": "text/html; charset=utf-8",
+      "Cache-Control": "no-store",
+      "X-Content-Type-Options": "nosniff",
+      "X-Frame-Options": "DENY",
+      "Referrer-Policy": "no-referrer",
+    },
   });
 });

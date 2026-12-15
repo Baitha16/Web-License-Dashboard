@@ -1,16 +1,16 @@
 import { serve } from "https://deno.land/std@0.224.0/http/server.ts";
 import { corsHeaders, handleCors } from "../_shared/cors.ts";
+import { requireAdmin } from "../_shared/auth.ts";
 import { supabase } from "../_shared/supabase.ts";
 import { isValidMembershipType, isValidDuration } from "../_shared/validation.ts";
-
-function randomGroup(): string {
-  const chars = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789";
-  return Array.from({ length: 4 }, () => chars[Math.floor(Math.random() * chars.length)]).join("");
-}
+import { randomGroup } from "../_shared/random.ts";
 
 serve(async (req) => {
   const cors = handleCors(req);
   if (cors) return cors;
+
+  const unauthorized = requireAdmin(req);
+  if (unauthorized) return unauthorized;
 
   try {
     const { membership_type, duration_days, phone, program_type } = await req.json();

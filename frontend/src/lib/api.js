@@ -1,15 +1,17 @@
+// Admin key disimpan di sessionStorage (bukan localStorage) supaya hilang
+// saat tab ditutup dan tidak persisten kalau ada XSS.
 const LS_KEY = "dashboard_api_key";
 
 export function getApiKey() {
-  return localStorage.getItem(LS_KEY);
+  return sessionStorage.getItem(LS_KEY);
 }
 
 export function setApiKey(key) {
-  localStorage.setItem(LS_KEY, key);
+  sessionStorage.setItem(LS_KEY, key);
 }
 
 export function clearApiKey() {
-  localStorage.removeItem(LS_KEY);
+  sessionStorage.removeItem(LS_KEY);
 }
 
 export async function api(path, options = {}) {

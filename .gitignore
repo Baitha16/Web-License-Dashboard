@@ -14,3 +14,9 @@ frontend/dist/
 
 # hide main.ahk (license logic)
 ahk-client/main.ahk
+
+# archives & extra env files (can contain secrets)
+*.rar
+*.zip
+.env.*
+!.env.example
