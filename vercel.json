@@ -4,6 +4,9 @@
   "rewrites": [
     { "source": "/api/(.*)", "destination": "/api/index" }
   ],
+  "crons": [
+    { "path": "/api/cron/auto-cleanup", "schedule": "0 3 * * *" }
+  ],
   "headers": [
     {
       "source": "/(.*)",

@@ -211,6 +211,17 @@ function adminAuth(req, res, next) {
   next();
 }
 
+// Vercel Cron mengirim "Authorization: Bearer <CRON_SECRET>".
+function cronAuth(req, res, next) {
+  const expected = process.env.CRON_SECRET;
+  const header = req.headers.authorization || "";
+  const token = header.startsWith("Bearer ") ? header.slice(7) : "";
+  if (!expected || !token || !safeEqual(token, expected)) {
+    return fail(res, "Unauthorized", 401);
+  }
+  next();
+}
+
 /* ---------- rate limiters ---------- */
 
 const adminLimiter = rateLimit({
@@ -1024,7 +1035,8 @@ app.post("/api/admin/update-settings", adminAuth, adminLimiter, async (req, res)
 
 /* ---------- ADMIN: auto-cleanup (delete expired + generate trial) ---------- */
 
-app.post("/api/auto-cleanup", adminAuth, adminLimiter, async (req, res) => {
+// Handler bersama untuk cleanup manual (admin) dan cron (CRON_SECRET).
+async function autoCleanupHandler(req, res) {
   try {
     const result = await runAutoCleanup();
     if (result.error) return fail(res, result.error, 500);
@@ -1040,7 +1052,12 @@ app.post("/api/auto-cleanup", adminAuth, adminLimiter, async (req, res) => {
     console.error("[api]", err);
     return fail(res, "Internal error", 500);
   }
-});
+}
+
+app.post("/api/auto-cleanup", adminAuth, adminLimiter, autoCleanupHandler);
+
+// Dipanggil oleh Vercel Cron (Authorization: Bearer $CRON_SECRET).
+app.all("/api/cron/auto-cleanup", cronAuth, autoCleanupHandler);
 
 /* ---------- auto-cleanup status & settings ---------- */
 
